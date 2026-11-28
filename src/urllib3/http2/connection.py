@@ -636,24 +636,27 @@ class HTTP2Response(HTTPResponse):
         *,
         read1: bool = False,
     ) -> bytes:
-        if self._stream.stream_id is None:
-            # the connection has been closed
-            return b""
-        data: bytes = self._stream.conn._protocol_helper.read_stream(  # type: ignore[attr-defined]
-            self._stream, amt or 0
-        )
-        self._fp_bytes_read += len(data)
-        if self.length_remaining is not None:
-            self.length_remaining -= len(data)
-        if not data:
-            if (
-                self.enforce_content_length
-                and self.length_remaining is not None
-                and self.length_remaining != 0
-            ):
-                raise IncompleteRead(self._fp_bytes_read, self.length_remaining)
-        if not data or self._stream_data.is_eof():
-            self.release_conn()
+        with self._error_catcher(close_connection_on_error=False):
+            if self._stream.stream_id is None:
+                # the connection has been closed
+                if self.length_remaining == 0:
+                    return b""
+                raise IncompleteRead(self._fp_bytes_read, self.length_remaining or 0)
+            data: bytes = self._stream.conn._protocol_helper.read_stream(  # type: ignore[attr-defined]
+                self._stream, amt or 0
+            )
+            self._fp_bytes_read += len(data)
+            if self.length_remaining is not None:
+                self.length_remaining -= len(data)
+            if not data:
+                if (
+                    self.enforce_content_length
+                    and self.length_remaining is not None
+                    and self.length_remaining != 0
+                ):
+                    raise IncompleteRead(self._fp_bytes_read, self.length_remaining)
+            if not data or self._stream_data.is_eof():
+                self.release_conn()
         return data
 
     def stream(

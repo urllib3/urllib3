@@ -15,7 +15,7 @@ from urllib3.connection import (
     Stream,
     _get_default_user_agent,
 )
-from urllib3.exceptions import ConnectionError, IncompleteRead, StreamError
+from urllib3.exceptions import ConnectionError, ProtocolError, StreamError
 from urllib3.http2.connection import (
     HTTP2ProtocolHelper,
     HTTP2StreamData,
@@ -715,7 +715,9 @@ class TestHTTP2Connection:
             enforce_content_length=True,
         )
         resp = conn.getresponse(stream=stream)
-        with pytest.raises(IncompleteRead):
+        with pytest.raises(
+            ProtocolError, match="IncompleteRead.*3 bytes read, 1 more expected"
+        ):
             resp.read(4)
 
     def test_response_after_reset(self) -> None:
