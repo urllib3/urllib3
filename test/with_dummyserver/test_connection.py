@@ -10,6 +10,7 @@ import pytest
 
 from dummyserver.testcase import HypercornDummyServerTestCase as server
 from urllib3 import HTTPConnectionPool
+from urllib3.exceptions import ProtocolError
 from urllib3.response import HTTPResponse
 
 # See https://github.com/python/cpython/issues/146211
@@ -214,7 +215,10 @@ def test_response_after_connection_closed(pool: HTTPConnectionPool) -> None:
     resp2 = conn.getresponse()
     assert resp1.closed
     resp1.close()  # close anyway to make sure resp2 isn't affected
-    assert resp1.data == b""  # not available after connection close
+    with pytest.raises(
+        ProtocolError, match="IncompleteRead.*0 bytes read, 13 more expected"
+    ):
+        resp1.read(1)
     assert not resp2.closed
     assert resp2.data == b"foo"
     resp2.close()
