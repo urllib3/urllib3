@@ -29,6 +29,7 @@ from ..exceptions import ConnectionError, IncompleteRead, StreamError
 from ..response import _READ_CHUNK_SIZE, BytesQueueBuffer, HTTPResponse
 from ..util import SKIP_HEADER, SKIPPABLE_HEADERS
 from ..util.util import to_str
+from ..util.wait import wait_for_read
 
 orig_HTTPSConnection = HTTPSConnection
 
@@ -139,6 +140,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
         super().__init__(conn)
         self._h2_conn = self._new_h2_conn()
         self._stream_data: dict[Stream | int, HTTP2StreamData] = {}
+        self._goaway_received: bool = False
 
     def _new_h2_conn(self) -> _LockedObject[h2.connection.H2Connection]:
         config = h2.config.H2Configuration(client_side=True)
@@ -154,6 +156,13 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
 
         if self.conn.sock is not None:
             self.conn.sock.settimeout(self.conn.timeout)
+
+    def is_connected(self) -> bool:
+        if not super().is_connected():
+            return False
+        # if the server is gracefully closing this connection we say we are not
+        # connected, so that the caller does not send more streams
+        return not self._goaway_received
 
     def putrequest(
         self,
@@ -253,6 +262,9 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
             if data_to_send := h2_conn.data_to_send():
                 if self.conn.is_closed:  # Defensive:
                     self.conn.connect()
+                self._process_pending_events()
+                if self._goaway_received:
+                    raise ConnectionError("server does not accept new streams")
                 self.conn.sock.sendall(data_to_send)
 
             # for convenience we associate the stream data also with the h2 stream ID
@@ -322,7 +334,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
                 with self._h2_conn as h2_conn:
                     for event in h2_conn.receive_data(received_data):
                         if isinstance(event, h2.events.ConnectionTerminated):
-                            raise ConnectionError("The connection was closed")
+                            self._goaway_received = True
                         elif isinstance(event, h2.events.ResponseReceived):
                             if event.stream_id in self._stream_data:
                                 status = None
@@ -378,6 +390,11 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
                                 self._stream_data[event.stream_id].response_eof = True
                     if data_to_send := h2_conn.data_to_send():
                         self.conn.sock.sendall(data_to_send)
+
+    def _process_pending_events(self) -> None:
+        """Process all pending events in the connection, without blocking."""
+        with self._h2_conn:
+            self._receive(lambda: not wait_for_read(self.conn.sock, timeout=0.0))
 
     def _wait_for_response(self, stream: Stream) -> None:
         """Process events until the given stream returned a response."""
@@ -576,6 +593,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
             if isinstance(s, Stream):
                 s.stream_id = None
         self._stream_data = {}
+        self._goaway_received = False
 
     def close_stream(self, stream: Stream | None = None) -> None:
         if stream is None:

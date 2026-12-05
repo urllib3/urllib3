@@ -167,6 +167,9 @@ class BaseProtocolHelper:
     def connect(self) -> None:
         pass
 
+    def is_connected(self) -> bool:
+        return self.conn.sock is not None
+
     def request(
         self,
         method: str,
@@ -237,6 +240,11 @@ class HTTPProtocolHelper(BaseProtocolHelper):
     def __init__(self, conn: HTTPConnection):
         super().__init__(conn)
         self._response_options = None
+
+    def is_connected(self) -> bool:
+        if not super().is_connected():
+            return False
+        return not wait_for_read(self.conn.sock, timeout=0.0)
 
     def request(
         self,
@@ -739,9 +747,7 @@ class HTTPConnection(_HTTPConnection):
 
     @property
     def is_connected(self) -> bool:
-        if self.sock is None:
-            return False
-        return not wait_for_read(self.sock, timeout=0.0)
+        return self._protocol_helper.is_connected()
 
     @property
     def has_connected_to_proxy(self) -> bool:
