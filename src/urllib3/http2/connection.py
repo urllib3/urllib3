@@ -358,23 +358,30 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
                                 # release the amount read back to the connection window
                                 # also release padding bytes to the stream window
                                 # note that the data bytes will be released to the stream when they are read
-                                h2_conn.increment_flow_control_window(
-                                    event.flow_controlled_length, None
-                                )
-                                if event.flow_controlled_length > len(event.data):
+                                try:
                                     h2_conn.increment_flow_control_window(
-                                        event.flow_controlled_length - len(event.data),
-                                        event.stream_id,
+                                        event.flow_controlled_length, None
                                     )
+                                    if event.flow_controlled_length > len(event.data):
+                                        h2_conn.increment_flow_control_window(
+                                            event.flow_controlled_length
+                                            - len(event.data),
+                                            event.stream_id,
+                                        )
+                                except h2.exceptions.StreamClosedError:  # Defensive:
+                                    pass
                             if event.stream_id in self._stream_data:
                                 self._stream_data[event.stream_id].response_buffer.put(
                                     event.data
                                 )
                             else:  # Defensive:
                                 # release this buffer, since we aren't going to use it
-                                h2_conn.increment_flow_control_window(
-                                    len(event.data), event.stream_id
-                                )
+                                try:
+                                    h2_conn.increment_flow_control_window(
+                                        len(event.data), event.stream_id
+                                    )
+                                except h2.exceptions.StreamClosedError:  # Defensive:
+                                    pass
                         elif isinstance(event, h2.events.StreamReset):
                             if event.stream_id in self._stream_data:
                                 if event.error_code != h2.errors.ErrorCodes.NO_ERROR:
@@ -390,6 +397,8 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
                                 self._stream_data[event.stream_id].response_eof = True
                     if data_to_send := h2_conn.data_to_send():
                         self.conn.sock.sendall(data_to_send)
+            else:
+                raise ConnectionError("The connection was closed")
 
     def _process_pending_events(self) -> None:
         """Process all pending events in the connection, without blocking."""
@@ -437,7 +446,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
             return h2_conn.local_flow_control_window(stream.stream_id)
 
     def getresponse(self, stream: Stream | None = None) -> HTTPResponse:
-        if stream is None:
+        if stream is None:  # Defensive:
             raise ConnectionError("`stream` cannot be None")
         if not stream.stream_id or stream.stream_id not in self._stream_data:
             raise ResponseNotReady()
