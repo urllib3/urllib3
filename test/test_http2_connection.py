@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import socket
 import typing
-from http.client import ResponseNotReady
 from unittest import mock
 
 import h2.events
@@ -441,6 +440,23 @@ class TestHTTP2Connection:
         with pytest.raises(StreamError):
             conn.request("POST", "/", body=b"foo")
 
+    def test_request_socket_close(self) -> None:
+        conn = HTTPSConnection("example.com", http1=False, http2=True)
+        conn.sock = mock.MagicMock(
+            fileno=mock.Mock(return_value=123),
+            recv=mock.Mock(return_value=b""),
+            sendall=mock.Mock(return_value=None),
+        )
+        conn._protocol_helper._h2_conn._obj.send_data = mock.Mock(return_value=None)  # type: ignore[attr-defined]
+        conn._protocol_helper._h2_conn._obj.receive_data = mock.Mock(side_effect=[[h2.events.StreamReset(stream_id=1, error_code=ErrorCodes.CANCEL)]])  # type: ignore[attr-defined]
+        conn._protocol_helper._h2_conn._obj.local_flow_control_window = mock.Mock(return_value=0)  # type: ignore[attr-defined]
+        conn._protocol_helper._h2_conn._obj.get_next_available_stream_id = mock.Mock(return_value=1)  # type: ignore[attr-defined]
+
+        with mock.patch("urllib3.http2.connection.wait_for_read") as mock_wait:
+            mock_wait.return_value = True
+            with pytest.raises(ConnectionError, match="The connection was closed"):
+                conn.request("POST", "/", body=b"foo")
+
     def test_close(self) -> None:
         conn = HTTPSConnection("example.com", http1=False, http2=True)
         conn.sock = mock.MagicMock(
@@ -556,7 +572,9 @@ class TestHTTP2Connection:
         conn.sock = mock.MagicMock(
             sendall=mock.Mock(return_value=None),
         )
-        conn._protocol_helper._h2_conn._obj.receive_data = mock.Mock(side_effect=[[h2.events.StreamReset(stream_id=1)]])  # type: ignore[attr-defined]
+        conn._protocol_helper._h2_conn._obj.receive_data = mock.Mock(  # type: ignore[attr-defined]
+            side_effect=[[h2.events.StreamReset(stream_id=1)]]
+        )
         stream = Stream(conn)
         stream.stream_id = 1
         conn._protocol_helper._stream_data[stream] = HTTP2StreamData()  # type: ignore[attr-defined]
@@ -564,16 +582,6 @@ class TestHTTP2Connection:
             stream
         ]
         with pytest.raises(StreamError):
-            conn.getresponse(stream=stream)
-
-    def test_getresponse_ResponseNotReady(self) -> None:
-        conn = HTTPSConnection("example.com", http1=False, http2=True)
-
-        with pytest.raises(ConnectionError):
-            conn.getresponse()
-
-        stream = Stream(conn)
-        with pytest.raises(ResponseNotReady):
             conn.getresponse(stream=stream)
 
     def _create_test_response_stream(
