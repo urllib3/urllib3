@@ -371,8 +371,9 @@ class PoolManager(RequestMethods):
             if pool:
                 return pool
 
-            # Make a fresh ConnectionPool of the desired type
-            scheme = request_context["scheme"]
+            # Make a fresh ConnectionPool of the desired type. The scheme is
+            # case-insensitive, as in the pool key.
+            scheme = request_context["scheme"].lower()
             host = request_context["host"]
             port = request_context["port"]
             pool = self._new_pool(scheme, host, port, request_context=request_context)
