@@ -9,6 +9,7 @@ import warnings
 import weakref
 from socket import timeout as SocketTimeout
 from types import TracebackType
+from urllib.parse import urljoin
 
 from ._base_connection import _TYPE_BODY
 from ._collections import HTTPHeaderDict
@@ -893,6 +894,9 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         # Handle redirect?
         redirect_location = redirect and response.get_redirect_location()
         if redirect_location:
+            # Support relative URLs for redirecting.
+            redirect_location = urljoin(url, redirect_location)
+
             if response.status == 303:
                 # Change the method according to RFC 9110, Section 15.4.4.
                 method = "GET"

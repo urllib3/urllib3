@@ -522,6 +522,22 @@ class TestConnectionPool(DualHypercornDummyServerTestCase):
             assert r.status == 200
             assert r.data == b"Dummy server!"
 
+    @pytest.mark.parametrize(
+        "target",
+        ["headers_and_params?a=b", "./headers_and_params?a=b"],
+    )
+    @pytest.mark.parametrize("absolute_url", [False, True])
+    def test_redirect_to_relative_url(
+        self, pool_factory: PoolFactory, target: str, absolute_url: bool
+    ) -> None:
+        with pool_factory(self.host, self.port) as pool:
+            url = "/redirect"
+            if absolute_url:
+                url = f"{pool.scheme}://{self.host}:{self.port}{url}"
+            r = pool.request("GET", url, fields={"target": target})
+            assert r.status == 200
+            assert r.json()["params"] == {"a": "b"}
+
     @mock.patch("urllib3.response.GzipDecoder.decompress")
     def test_no_decoding_with_redirect_when_preload_disabled(
         self,
