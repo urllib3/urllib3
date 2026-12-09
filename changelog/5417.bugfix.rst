@@ -1,0 +1,1 @@
+Fixed ``parse_url()`` accepting URLs with an empty host inside a non-empty authority, such as ``http://:8080/``. They now raise ``LocationParseError`` at parse time.
