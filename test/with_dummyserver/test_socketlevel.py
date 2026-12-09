@@ -2383,6 +2383,52 @@ class TestStream(SocketDummyServerTestCase):
 
             done_event.set()
 
+    @pytest.mark.parametrize("preload_content", [True, False])
+    def test_non_final_chunked_coding_frames_by_content_length(
+        self, preload_content: bool
+    ) -> None:
+        done_event = Event()
+
+        def socket_handler(listener: socket.socket) -> None:
+            sock = listener.accept()[0]
+
+            buf = b""
+            while not buf.endswith(b"\r\n\r\n"):
+                buf += sock.recv(65536)
+
+            # "chunked" is not the final transfer coding, so per RFC 9112
+            # section 6.1 the body is not chunk-framed and http.client frames
+            # it by Content-Length.
+            sock.send(
+                b"HTTP/1.1 200 OK\r\n"
+                b"Transfer-Encoding: chunked, gzip\r\n"
+                b"Content-Length: 1\r\n"
+                b"Connection: keep-alive\r\n"
+                b"\r\n"
+                b"abcdef"
+            )
+            done_event.wait(5)
+            sock.close()
+
+        self._start_server(socket_handler)
+        with HTTPConnectionPool(self.host, self.port, retries=False) as pool:
+            r = pool.request(
+                "GET", "/", timeout=LONG_TIMEOUT, preload_content=preload_content
+            )
+
+            assert r.chunked is False
+
+            # read() and stream() must agree on the framing instead of one of
+            # them parsing chunk sizes off a body that isn't chunk-framed.
+            if preload_content:
+                assert r.data == b"a"
+            else:
+                assert r.length_remaining == 1
+                assert list(r.stream(None)) == [b"a"]
+            assert r.length_remaining == 0
+
+            done_event.set()
+
     def test_large_compressed_stream(self) -> None:
         done_event = Event()
         expected_total_length = 296085
