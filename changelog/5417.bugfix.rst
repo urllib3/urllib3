@@ -1,0 +1,1 @@
+Fixed ``parse_url()`` accepting URLs with credentials and an empty host, such as ``http://user:pass@/``. They now raise ``LocationParseError`` at parse time.

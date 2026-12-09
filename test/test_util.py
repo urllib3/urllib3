@@ -527,6 +527,35 @@ class TestUtil:
         with pytest.raises(LocationParseError):
             parse_url("https://www.google.com:-80/")
 
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://user:pass@/",
+            "http://user@/",
+            "http://user:pass@:8080/",
+            "http://@/",
+            "ws://@/",
+        ],
+    )
+    def test_parse_url_empty_host_with_auth(self, url: str) -> None:
+        # Credentials with an empty host are invalid and must raise
+        # instead of returning ``host=''`` and leaking the credentials.
+        with pytest.raises(LocationParseError):
+            parse_url(url)
+
+    @pytest.mark.parametrize("url", ["http://:8080/", "https://:443/", "//:80/x"])
+    def test_parse_url_empty_host_no_auth_keeps_legacy(self, url: str) -> None:
+        # A bare empty host keeps the legacy ``host=''`` result: raising
+        # here breaks downstream (requests maps the non-raising result to
+        # its InvalidProxyURL error).
+        assert parse_url(url).host == ""
+
+    def test_parse_url_no_authority_keeps_none_host(self) -> None:
+        # URLs without an authority component keep host=None.
+        assert parse_url("http://").host is None
+        assert parse_url("file:///x").host is None
+        assert parse_url("/foo?bar").host is None
+
     def test_parse_url_remove_leading_zeros(self) -> None:
         url = parse_url("https://example.com:0000000000080")
         assert url.port == 80

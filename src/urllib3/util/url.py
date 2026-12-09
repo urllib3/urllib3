@@ -544,6 +544,14 @@ def parse_url(url: str) -> Url:
                 )
             raise LocationParseError(f"{host_port!r} is not a valid host or port")
         host, port = host_port_match.groups()
+        if not host and "@" in authority:
+            # Credentials with an empty host (e.g. "http://user:pass@/")
+            # previously yielded ``host=''``, which downstream code treats
+            # as a present host and would send the credentials to. Raise
+            # instead. A bare empty host ("http://:8080/") keeps the legacy
+            # ``host=''`` result: downstream (requests) relies on it not
+            # raising to produce its own proxy-URL error.
+            raise LocationParseError(f"{host_port!r} is not a valid host or port")
         if auth and normalize_uri:
             auth = _encode_invalid_chars(auth, _USERINFO_CHARS)
         if port == "":
