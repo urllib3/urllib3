@@ -530,21 +530,25 @@ class TestUtil:
     @pytest.mark.parametrize(
         "url",
         [
-            "http://:8080/",
-            "https://:443/",
             "http://user:pass@/",
             "http://user@/",
             "http://user:pass@:8080/",
             "http://@/",
             "ws://@/",
-            "//:80/x",
         ],
     )
-    def test_parse_url_empty_host(self, url: str) -> None:
-        # An empty host inside a non-empty authority is invalid and must
-        # raise instead of returning ``host=''``.
+    def test_parse_url_empty_host_with_auth(self, url: str) -> None:
+        # Credentials with an empty host are invalid and must raise
+        # instead of returning ``host=''`` and leaking the credentials.
         with pytest.raises(LocationParseError):
             parse_url(url)
+
+    @pytest.mark.parametrize("url", ["http://:8080/", "https://:443/", "//:80/x"])
+    def test_parse_url_empty_host_no_auth_keeps_legacy(self, url: str) -> None:
+        # A bare empty host keeps the legacy ``host=''`` result: raising
+        # here breaks downstream (requests maps the non-raising result to
+        # its InvalidProxyURL error).
+        assert parse_url(url).host == ""
 
     def test_parse_url_no_authority_keeps_none_host(self) -> None:
         # URLs without an authority component keep host=None.
