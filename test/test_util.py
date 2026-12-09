@@ -527,6 +527,31 @@ class TestUtil:
         with pytest.raises(LocationParseError):
             parse_url("https://www.google.com:-80/")
 
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://:8080/",
+            "https://:443/",
+            "http://user:pass@/",
+            "http://user@/",
+            "http://user:pass@:8080/",
+            "http://@/",
+            "ws://@/",
+            "//:80/x",
+        ],
+    )
+    def test_parse_url_empty_host(self, url: str) -> None:
+        # An empty host inside a non-empty authority is invalid and must
+        # raise instead of returning ``host=''``.
+        with pytest.raises(LocationParseError):
+            parse_url(url)
+
+    def test_parse_url_no_authority_keeps_none_host(self) -> None:
+        # URLs without an authority component keep host=None.
+        assert parse_url("http://").host is None
+        assert parse_url("file:///x").host is None
+        assert parse_url("/foo?bar").host is None
+
     def test_parse_url_remove_leading_zeros(self) -> None:
         url = parse_url("https://example.com:0000000000080")
         assert url.port == 80
