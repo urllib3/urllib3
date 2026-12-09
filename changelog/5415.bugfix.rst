@@ -1,0 +1,5 @@
+Fixed ``PoolManager.connection_from_host()`` and
+``PoolManager.connection_from_context()`` raising ``KeyError`` when creating a
+new pool for a scheme that is not lowercase, such as ``"HTTPS"``, and
+``ProxyManager.connection_from_host()`` sending such an HTTPS scheme through
+the proxy instead of tunnelling it.

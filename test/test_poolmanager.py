@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from urllib3 import connection_from_url
-from urllib3.connectionpool import HTTPSConnectionPool
+from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
 from urllib3.exceptions import LocationValueError
 from urllib3.poolmanager import (
     _DEFAULT_BLOCKSIZE,
@@ -297,6 +297,34 @@ class TestPoolManager:
         assert 1 == len(p.pools)
         assert pool is other_pool
         assert all(isinstance(key, PoolKey) for key in p.pools.keys())
+
+    @pytest.mark.parametrize(
+        ["scheme", "pool_class"],
+        [
+            ("HTTP", HTTPConnectionPool),
+            ("Https", HTTPSConnectionPool),
+        ],
+    )
+    def test_new_pool_with_uppercase_scheme(
+        self, scheme: str, pool_class: type[HTTPConnectionPool]
+    ) -> None:
+        """Assert scheme case is ignored when creating a new pool."""
+        p = PoolManager()
+        pool = p.connection_from_host("example.com", scheme=scheme)
+        context = {"scheme": scheme, "host": "example.org", "port": 8080}
+        other_pool = p.connection_from_context(context)
+
+        assert type(pool) is pool_class
+        assert type(other_pool) is pool_class
+        assert p.connection_from_host("example.com", scheme=scheme.lower()) is pool
+        assert 2 == len(p.pools)
+
+    def test_ssl_keywords_filtered_on_uppercase_http(self) -> None:
+        """Assert SSL-specific kwargs are filtered for an uppercase HTTP scheme."""
+        p = PoolManager(assert_hostname=True)
+        pool = p.connection_from_host("example.com", scheme="HTTP")
+        assert not isinstance(pool, HTTPSConnectionPool)
+        assert "assert_hostname" not in pool.conn_kw
 
     @patch("urllib3.poolmanager.PoolManager.connection_from_host")
     def test_deprecated_no_scheme(self, connection_from_host: mock.MagicMock) -> None:
