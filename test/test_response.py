@@ -299,6 +299,11 @@ class TestResponse:
         assert r.data == b"foo"
         assert fp.tell() == len(b"foo")
 
+    def test_json_ignores_utf8_bom(self) -> None:
+        r = HTTPResponse(BytesIO(b'\xef\xbb\xbf{"a": 1}'), preload_content=False)
+
+        assert r.json() == {"a": 1}
+
     def test_no_shutdown(self) -> None:
         r = HTTPResponse()
         with pytest.raises(
