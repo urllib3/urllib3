@@ -653,7 +653,7 @@ class ProxyManager(PoolManager):
         scheme: str | None = "http",
         pool_kwargs: dict[str, typing.Any] | None = None,
     ) -> HTTPConnectionPool:
-        if scheme == "https":
+        if scheme is not None and scheme.lower() == "https":
             return super().connection_from_host(
                 host, port, scheme, pool_kwargs=pool_kwargs
             )
