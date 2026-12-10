@@ -220,6 +220,23 @@ class TestRetry:
         assert retry.parse_retry_after(str(1)) == 1
         assert retry.parse_retry_after(str(2)) == 1
 
+    def test_negative_retry_after_max_rejected(self) -> None:
+        with pytest.raises(ValueError, match="retry_after_max"):
+            Retry(retry_after_max=-1)
+
+    def test_parse_retry_after_never_negative(self) -> None:
+        # Even if the attribute is mutated after construction, parsing must
+        # never return a negative delay (which would crash time.sleep).
+        retry = Retry()
+        retry.retry_after_max = -1
+        assert retry.parse_retry_after("120") == 0
+
+    def test_sleep_for_retry_negative_retry_after_max(self) -> None:
+        retry = Retry()
+        retry.retry_after_max = -1
+        response = HTTPResponse(headers={"Retry-After": "120"})
+        assert retry.sleep_for_retry(response) is False
+
     def test_backoff_jitter(self) -> None:
         """Backoff with jitter is computed correctly"""
         max_backoff = 1

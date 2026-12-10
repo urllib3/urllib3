@@ -268,6 +268,10 @@ class Retry:
         self.allowed_methods = allowed_methods
         self.backoff_factor = backoff_factor
         self.backoff_max = backoff_max
+        if retry_after_max < 0:
+            raise ValueError(
+                "retry_after_max must be non-negative, but was %s" % retry_after_max
+            )
         self.retry_after_max = retry_after_max
         self.raise_on_redirect = raise_on_redirect
         self.raise_on_status = raise_on_status
@@ -359,13 +363,10 @@ class Retry:
                 raise InvalidHeader(f"Invalid Retry-After header: {retry_after}")
             seconds = retry_date - time.time()
 
-        seconds = max(seconds, 0)
-
-        # Check the seconds do not exceed the specified maximum
-        if seconds > self.retry_after_max:
-            seconds = self.retry_after_max
-
-        return seconds
+        # Clamp to [0, retry_after_max]: Retry-After is never negative, and
+        # the result must stay non-negative even if retry_after_max was
+        # mutated to a negative value after construction.
+        return max(0, min(seconds, self.retry_after_max))
 
     def get_retry_after(self, response: BaseHTTPResponse) -> float | None:
         """Get the value of Retry-After in seconds."""
