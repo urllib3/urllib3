@@ -1048,7 +1048,7 @@ class HTTPSConnectionPool(HTTPConnectionPool):
         self.assert_fingerprint = assert_fingerprint
 
     def _prepare_proxy(self, conn: HTTPSConnection) -> None:  # type: ignore[override]
-        """Establishes a tunnel connection through HTTP CONNECT."""
+        """Configures a tunnel connection through HTTP CONNECT."""
         if self.proxy and self.proxy.scheme == "https":
             tunnel_scheme = "https"
         else:
@@ -1060,7 +1060,6 @@ class HTTPSConnectionPool(HTTPConnectionPool):
             port=self.port,
             headers=self.proxy_headers,
         )
-        conn.connect()
 
     def _new_conn(self) -> BaseHTTPSConnection:
         """
