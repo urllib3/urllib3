@@ -764,13 +764,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
 
             # Is this a closed/new connection that requires CONNECT tunnelling?
             if self.proxy is not None and http_tunnel_required and conn.is_closed:
-                try:
-                    self._prepare_proxy(conn)
-                except (BaseSSLError, OSError, SocketTimeout) as e:
-                    self._raise_timeout(
-                        err=e, url=self.proxy.url, timeout_value=conn.timeout
-                    )
-                    raise
+                self._prepare_proxy(conn)
 
             # If we're going to release the connection in ``finally:``, then
             # the response doesn't need to know about the connection. Otherwise
@@ -1048,7 +1042,7 @@ class HTTPSConnectionPool(HTTPConnectionPool):
         self.assert_fingerprint = assert_fingerprint
 
     def _prepare_proxy(self, conn: HTTPSConnection) -> None:  # type: ignore[override]
-        """Establishes a tunnel connection through HTTP CONNECT."""
+        """Configures a tunnel connection through HTTP CONNECT."""
         if self.proxy and self.proxy.scheme == "https":
             tunnel_scheme = "https"
         else:
@@ -1060,7 +1054,6 @@ class HTTPSConnectionPool(HTTPConnectionPool):
             port=self.port,
             headers=self.proxy_headers,
         )
-        conn.connect()
 
     def _new_conn(self) -> BaseHTTPSConnection:
         """

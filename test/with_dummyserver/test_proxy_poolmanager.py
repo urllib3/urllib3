@@ -726,6 +726,31 @@ class TestHTTPProxyManager(HypercornDummyProxyTestCase):
             assert isinstance(e.value.reason, ProxyError)
             assert isinstance(e.value.reason.original_error, ConnectTimeoutError)
 
+    def test_tunneling_proxy_connection_is_in_total_timeout(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        timeout_started = False
+        original_start_connect = Timeout.start_connect
+        original_tunnel = HTTPSConnection._tunnel
+
+        def start_connect(timeout: Timeout) -> float:
+            nonlocal timeout_started
+            timeout_started = True
+            return original_start_connect(timeout)
+
+        def check_timeout_started(conn: HTTPSConnection) -> None:
+            assert timeout_started
+            original_tunnel(conn)
+
+        monkeypatch.setattr(Timeout, "start_connect", start_connect)
+        monkeypatch.setattr(HTTPSConnection, "_tunnel", check_timeout_started)
+        with proxy_from_url(self.proxy_url, ca_certs=DEFAULT_CA) as proxy:
+            response = proxy.request(
+                "GET", self.https_url, timeout=Timeout(total=LONG_TIMEOUT)
+            )
+
+        assert response.status == 200
+
     @requires_network()
     @pytest.mark.parametrize(
         ["target_scheme", "use_forwarding_for_https"],
