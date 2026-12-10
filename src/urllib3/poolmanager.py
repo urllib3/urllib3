@@ -28,7 +28,7 @@ from .util.connection import _TYPE_SOCKET_OPTIONS
 from .util.proxy import connection_requires_http_tunnel
 from .util.retry import Retry
 from .util.timeout import Timeout
-from .util.url import Url, parse_url
+from .util.url import _PATH_CHARS, Url, _encode_invalid_chars, _raw_path, parse_url
 
 if typing.TYPE_CHECKING:
     import ssl
@@ -469,7 +469,16 @@ class PoolManager(RequestMethods):
             # to avoid decoding IPv6 zone identifiers twice.
             response = conn.urlopen(method, url.split("#", 1)[0], **kw)
         else:
-            response = conn.urlopen(method, u.request_uri, **kw)
+            # parse_url() removes dot segments from the path, but the request
+            # target has to reach the server exactly as the caller wrote it.
+            raw_path = _raw_path(url)
+            if raw_path:
+                request_uri = _encode_invalid_chars(raw_path, _PATH_CHARS)
+                if u.query is not None:
+                    request_uri += "?" + u.query
+            else:
+                request_uri = u.request_uri
+            response = conn.urlopen(method, request_uri, **kw)
 
         redirect_location = redirect and response.get_redirect_location()
         if not redirect_location:

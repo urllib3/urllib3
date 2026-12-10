@@ -480,6 +480,18 @@ def _encode_target(target: str) -> str:
     return encoded_target
 
 
+def _raw_path(url: str) -> str | None:
+    """
+    Return the path of ``url`` exactly as it was written.
+
+    Unlike :func:`.parse_url`, dot segments are not removed.
+    """
+    match = _URI_RE.match(url)
+    if match is None:  # Defensive:
+        return None
+    return match.group(3)
+
+
 def parse_url(url: str) -> Url:
     """
     Given a url, return a parsed :class:`.Url` namedtuple. Best-effort is
