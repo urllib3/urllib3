@@ -384,3 +384,57 @@ class TestConnection:
             conn.putheader("X-Test", "a", "b")
 
         http_client_putheader.assert_called_once_with("X-Test", "a", "b")
+
+    @pytest.mark.parametrize(
+        "body,content_length",
+        [
+            (b"hello", "3"),
+            (b"hello", "10"),
+            ("hello", "3"),
+            (None, "5"),
+            (b"hello", "abc"),
+        ],
+    )
+    def test_request_rejects_mismatched_content_length(
+        self, body: object, content_length: str
+    ) -> None:
+        # A Content-Length that disagrees with a body whose length is known
+        # up front must be rejected before anything is sent: emitting it
+        # would split the message at the wrong boundary and leave stray
+        # bytes to corrupt the next response on a reused connection.
+        with (
+            mock.patch("urllib3.util.connection.create_connection"),
+            mock.patch("urllib3.connection._HTTPConnection.putheader"),
+        ):
+            conn = HTTPConnection("")
+            with pytest.raises(ValueError, match="Content-Length"):
+                conn.request(
+                    "POST",
+                    "/submit",
+                    body=body,  # type: ignore[arg-type]
+                    headers={"Content-Length": content_length},
+                )
+
+    @pytest.mark.parametrize(
+        "body,content_length",
+        [
+            (b"hello", "5"),
+            ("hello", "5"),
+            # Length not known up front: the caller's value is respected.
+            ([b"he", b"llo"], "3"),
+        ],
+    )
+    def test_request_accepts_matching_or_unknown_content_length(
+        self, body: object, content_length: str
+    ) -> None:
+        with (
+            mock.patch("urllib3.util.connection.create_connection"),
+            mock.patch("urllib3.connection._HTTPConnection.putheader"),
+        ):
+            conn = HTTPConnection("")
+            conn.request(
+                "POST",
+                "/submit",
+                body=body,  # type: ignore[arg-type]
+                headers={"Content-Length": content_length},
+            )

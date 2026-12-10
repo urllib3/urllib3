@@ -562,6 +562,33 @@ class HTTPConnection(_HTTPConnection):
         chunks = chunks_and_cl.chunks
         content_length = chunks_and_cl.content_length
 
+        # If the body length is known up front, a caller-supplied
+        # Content-Length must agree with it: sending a mismatched value
+        # frames the message at the wrong boundary and leaves stray bytes
+        # on a reused connection. Chunked framing (explicit or via a
+        # Transfer-Encoding header) is not checked here.
+        if (
+            not chunked
+            and "transfer-encoding" not in header_keys
+            and content_length is not None
+        ):
+            for header, value in headers.items():
+                if to_str(header.lower()) != "content-length":
+                    continue
+                if isinstance(value, str) and value == SKIP_HEADER:
+                    continue
+                try:
+                    declared_length = int(value)
+                except (TypeError, ValueError):
+                    raise ValueError(
+                        f"Invalid Content-Length header: {value!r}"
+                    ) from None
+                if declared_length != content_length:
+                    raise ValueError(
+                        f"Content-Length header ({value!r}) does not match "
+                        f"the body length ({content_length})"
+                    )
+
         # When chunked is explicit set to 'True' we respect that.
         if chunked:
             if "transfer-encoding" not in header_keys:
