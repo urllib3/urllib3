@@ -1,0 +1,1 @@
+Documented how to configure a custom TLS context before sharing it across threads.
