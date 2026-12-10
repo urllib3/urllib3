@@ -384,3 +384,57 @@ class TestConnection:
             conn.putheader("X-Test", "a", "b")
 
         http_client_putheader.assert_called_once_with("X-Test", "a", "b")
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "a\x00b",
+            "a\x0bb",
+            "a\x1fb",
+            "a\x7fb",
+            "a\nb",
+            "a\r\n b",  # obsolete line folding must not be generated
+            b"a\x01b",
+        ],
+    )
+    def test_putheader_rejects_control_characters(self, value: object) -> None:
+        # RFC 9110 §5.5 field values cannot contain controls other than
+        # HTAB; RFC 9112 §5.2 senders must not generate line folding.
+        # http.client only rejects bare CR/LF, so urllib3 must validate
+        # before delegating or the bytes go straight onto the wire.
+        with mock.patch(
+            "urllib3.connection._HTTPConnection.putheader"
+        ) as http_client_putheader:
+            conn = HTTPConnection("")
+            with pytest.raises(ValueError, match="control characters"):
+                conn.putheader("X-Test", value)  # type: ignore[arg-type]
+
+        http_client_putheader.assert_not_called()
+
+    def test_putheader_rejects_control_in_second_value(self) -> None:
+        with mock.patch(
+            "urllib3.connection._HTTPConnection.putheader"
+        ) as http_client_putheader:
+            conn = HTTPConnection("")
+            with pytest.raises(ValueError, match="control characters"):
+                conn.putheader("X-Test", "ok", "a\x00b")
+
+        http_client_putheader.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "a\tb",  # HTAB is allowed in field values
+            "café",  # obs-text is allowed
+            b"caf\xe9",  # obs-text as bytes
+            "",
+        ],
+    )
+    def test_putheader_allows_valid_values(self, value: object) -> None:
+        with mock.patch(
+            "urllib3.connection._HTTPConnection.putheader"
+        ) as http_client_putheader:
+            conn = HTTPConnection("")
+            conn.putheader("X-Test", value)  # type: ignore[arg-type]
+
+        http_client_putheader.assert_called_once_with("X-Test", value)
