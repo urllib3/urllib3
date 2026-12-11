@@ -427,6 +427,7 @@ class TestConnection:
             "a\tb",  # HTAB is allowed in field values
             "café",  # obs-text is allowed
             b"caf\xe9",  # obs-text as bytes
+            42,  # http.client converts non-string values with str()
             "",
         ],
     )
