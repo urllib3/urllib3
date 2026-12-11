@@ -1,0 +1,1 @@
+Rejected control characters (including obsolete line folding) in outgoing HTTP header values, which previously were sent to the wire unchecked.
