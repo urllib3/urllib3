@@ -124,6 +124,20 @@ class TestSSL:
 
         context.load_default_certs.assert_called_with()
 
+    def test_wrap_socket_cert_none_no_load_default_certs(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        context = mock.create_autospec(ssl_.SSLContext)
+        context.load_default_certs = mock.Mock()
+        context.options = 0
+
+        monkeypatch.setattr(ssl_, "SSLContext", lambda *_, **__: context)
+
+        sock = mock.Mock()
+        ssl_.ssl_wrap_socket(sock, cert_reqs=ssl.CERT_NONE)
+
+        context.load_default_certs.assert_not_called()
+
     def test_wrap_socket_no_ssltransport(self) -> None:
         with mock.patch("urllib3.util.ssl_.SSLTransport", None):
             with pytest.raises(ProxySchemeUnsupported):
