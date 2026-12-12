@@ -438,3 +438,30 @@ class TestConnection:
                 body=body,  # type: ignore[arg-type]
                 headers={"Content-Length": content_length},
             )
+
+    @pytest.mark.parametrize(
+        "headers,chunked",
+        [
+            # RFC 9112 section 6.3: when Transfer-Encoding is present,
+            # Content-Length is ignored, so a mismatch is not an error.
+            ({"Content-Length": "3", "Transfer-Encoding": "chunked"}, False),
+            ({"Content-Length": "3"}, True),
+        ],
+    )
+    def test_request_does_not_check_content_length_with_chunked_framing(
+        self, headers: dict[str, str], chunked: bool
+    ) -> None:
+        with (
+            mock.patch("urllib3.util.connection.create_connection"),
+            mock.patch("urllib3.connection._HTTPConnection.putheader") as putheader,
+        ):
+            conn = HTTPConnection("")
+            conn.request(
+                "POST", "/submit", body=b"hello", headers=headers, chunked=chunked
+            )
+
+        # The caller's framing headers are still sent as given.
+        sent = [call.args for call in putheader.call_args_list]
+        for header, value in headers.items():
+            assert (header, value) in sent
+
