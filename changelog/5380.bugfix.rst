@@ -1,0 +1,2 @@
+Fixed ``parse_url()`` adding a leading ``/`` to the path of URIs without an authority, such as
+``mailto:`` and ``urn:``, and made ``Url.url`` round-trip those URIs unchanged.

@@ -436,7 +436,7 @@ class TestUtil:
         ),
         (
             "/redirect?target=http://localhost:61020/",
-            Url(path="redirect", query="target=http://localhost:61020/"),
+            Url(path="/redirect", query="target=http://localhost:61020/"),
         ),
         # Port
         ("http://google.com/", Url("http", host="google.com", path="/")),
@@ -501,6 +501,38 @@ class TestUtil:
     @pytest.mark.parametrize("url, expected_url", parse_url_host_map)
     def test_unparse_url(self, url: str, expected_url: Url) -> None:
         assert url == expected_url.url
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "mailto:user@example.com",
+            "urn:isbn:0451450523",
+            "tel:+1234567890",
+            "news:comp.infosystems.www.servers.unix",
+        ],
+    )
+    def test_parse_url_rootless_path_round_trips(self, url: str) -> None:
+        # RFC 3986 3.3 allows a rootless path when the URI has no authority.
+        parsed = parse_url(url)
+        assert parsed.host is None
+        assert parsed.path is not None
+        assert not parsed.path.startswith("/")
+        assert parsed.url == url
+
+    def test_parse_url_rootless_path_with_query_and_fragment(self) -> None:
+        parsed = parse_url("mailto:user@example.com?subject=hi#top")
+        assert parsed == Url(
+            scheme="mailto",
+            path="user@example.com",
+            query="subject=hi",
+            fragment="top",
+        )
+        assert parsed.url == "mailto:user@example.com?subject=hi#top"
+
+    def test_url_without_authority_keeps_rootless_path(self) -> None:
+        assert Url(scheme="urn", path="isbn:0451450523").url == "urn:isbn:0451450523"
+        assert Url(scheme="http", path="/foo").url == "http:/foo"
+        assert Url(scheme="http", host="example.com", path="foo").url == "http://example.com/foo"
 
     @pytest.mark.parametrize(
         ["url", "expected_url"],
