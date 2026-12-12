@@ -464,4 +464,3 @@ class TestConnection:
         sent = [call.args for call in putheader.call_args_list]
         for header, value in headers.items():
             assert (header, value) in sent
-
