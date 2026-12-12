@@ -1,1 +1,3 @@
-Rejected negative ``retry_after_max`` values in ``Retry`` and clamped ``Retry-After`` parsing to non-negative delays, preventing a ``time.sleep`` crash mid-retry.
+Rejected negative ``retry_after_max`` values in ``Retry``, including when the
+attribute is mutated after construction, preventing a ``time.sleep`` crash
+mid-retry.

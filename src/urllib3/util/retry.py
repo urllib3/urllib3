@@ -348,6 +348,15 @@ class Retry:
         return float(max(0, min(self.backoff_max, backoff_value)))
 
     def parse_retry_after(self, retry_after: str) -> float:
+        if self.retry_after_max < 0:
+            # The attribute can be mutated after construction. Fail the same
+            # way the constructor (and increment()/new(), which copy every
+            # field) does, instead of returning a delay time.sleep() rejects.
+            raise ValueError(
+                "retry_after_max must be non-negative, but was %s"
+                % self.retry_after_max
+            )
+
         seconds: float
         # Whitespace: https://tools.ietf.org/html/rfc7230#section-3.2.4
         if re.match(r"^\s*[0-9]+\s*$", retry_after):
@@ -363,9 +372,8 @@ class Retry:
                 raise InvalidHeader(f"Invalid Retry-After header: {retry_after}")
             seconds = retry_date - time.time()
 
-        # Clamp to [0, retry_after_max]: Retry-After is never negative, and
-        # the result must stay non-negative even if retry_after_max was
-        # mutated to a negative value after construction.
+        # Clamp to [0, retry_after_max]: a Retry-After delay is never
+        # negative, and never longer than the configured maximum.
         return max(0, min(seconds, self.retry_after_max))
 
     def get_retry_after(self, response: BaseHTTPResponse) -> float | None:
