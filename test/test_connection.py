@@ -384,3 +384,83 @@ class TestConnection:
             conn.putheader("X-Test", "a", "b")
 
         http_client_putheader.assert_called_once_with("X-Test", "a", "b")
+
+    @pytest.mark.parametrize(
+        "body,content_length",
+        [
+            (b"hello", "3"),
+            (b"hello", "10"),
+            ("hello", "3"),
+            (None, "5"),
+            (b"hello", "abc"),
+        ],
+    )
+    def test_request_rejects_mismatched_content_length(
+        self, body: object, content_length: str
+    ) -> None:
+        # A Content-Length that disagrees with a body whose length is known
+        # up front must be rejected before anything is sent: emitting it
+        # would split the message at the wrong boundary and leave stray
+        # bytes to corrupt the next response on a reused connection.
+        with (
+            mock.patch("urllib3.util.connection.create_connection"),
+            mock.patch("urllib3.connection._HTTPConnection.putheader"),
+        ):
+            conn = HTTPConnection("")
+            with pytest.raises(ValueError, match="Content-Length"):
+                conn.request(
+                    "POST",
+                    "/submit",
+                    body=body,  # type: ignore[arg-type]
+                    headers={"Content-Length": content_length},
+                )
+
+    @pytest.mark.parametrize(
+        "body,content_length",
+        [
+            (b"hello", "5"),
+            ("hello", "5"),
+            # Length not known up front: the caller's value is respected.
+            ([b"he", b"llo"], "3"),
+        ],
+    )
+    def test_request_accepts_matching_or_unknown_content_length(
+        self, body: object, content_length: str
+    ) -> None:
+        with (
+            mock.patch("urllib3.util.connection.create_connection"),
+            mock.patch("urllib3.connection._HTTPConnection.putheader"),
+        ):
+            conn = HTTPConnection("")
+            conn.request(
+                "POST",
+                "/submit",
+                body=body,  # type: ignore[arg-type]
+                headers={"Content-Length": content_length},
+            )
+
+    @pytest.mark.parametrize(
+        "headers,chunked",
+        [
+            # RFC 9112 section 6.3: when Transfer-Encoding is present,
+            # Content-Length is ignored, so a mismatch is not an error.
+            ({"Content-Length": "3", "Transfer-Encoding": "chunked"}, False),
+            ({"Content-Length": "3"}, True),
+        ],
+    )
+    def test_request_does_not_check_content_length_with_chunked_framing(
+        self, headers: dict[str, str], chunked: bool
+    ) -> None:
+        with (
+            mock.patch("urllib3.util.connection.create_connection"),
+            mock.patch("urllib3.connection._HTTPConnection.putheader") as putheader,
+        ):
+            conn = HTTPConnection("")
+            conn.request(
+                "POST", "/submit", body=b"hello", headers=headers, chunked=chunked
+            )
+
+        # The caller's framing headers are still sent as given.
+        sent = [call.args for call in putheader.call_args_list]
+        for header, value in headers.items():
+            assert (header, value) in sent

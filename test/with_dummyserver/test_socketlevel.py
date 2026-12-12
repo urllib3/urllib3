@@ -2969,11 +2969,11 @@ class TestContentFraming(SocketDummyServerTestCase):
     @pytest.mark.parametrize(
         ["header", "header_value", "expected"],
         [
-            ("content-length", "10", b": 10\r\n\r\nxxxxxxxx"),
+            ("content-length", "10", b": 10\r\n\r\nxxxxxxxxxx"),
             (
                 "transfer-encoding",
                 "chunked",
-                b": chunked\r\n\r\n8\r\nxxxxxxxx\r\n0\r\n\r\n",
+                b": chunked\r\n\r\na\r\nxxxxxxxxxx\r\n0\r\n\r\n",
             ),
         ],
     )
@@ -3010,7 +3010,7 @@ class TestContentFraming(SocketDummyServerTestCase):
             resp = pool.request(
                 "POST",
                 "/",
-                body=b"xxxxxxxx",
+                body=b"xxxxxxxxxx",
                 headers={header_transform(header): header_value},
             )
             assert resp.status == 200
