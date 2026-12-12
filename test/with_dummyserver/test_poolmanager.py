@@ -308,6 +308,40 @@ class TestPoolManager(DualHypercornDummyServerTestCase):
             assert "cookie" not in data
             assert "Cookie" not in data
 
+    @pytest.mark.parametrize(
+        ("target", "expected_authorization"),
+        [
+            pytest.param("//{host}:{port}/headers", False, id="network-path"),
+            pytest.param("/headers", True, id="absolute-path"),
+        ],
+    )
+    def test_redirect_from_url_without_scheme(
+        self,
+        pool_manager_factory: PoolManagerFactory,
+        target: str,
+        expected_authorization: bool,
+    ) -> None:
+        # urljoin() cannot resolve a reference against a base that has no
+        # scheme, so a network-path reference stayed a reference and looked
+        # like a path to the cross-origin check, and a path-relative Location
+        # lost its host.
+        with pool_manager_factory() as http:
+            with pytest.warns(FutureWarning):
+                r = http.request(
+                    "GET",
+                    f"{self.host_alt}:{self.http_port}/redirect",
+                    fields={
+                        "target": target.format(host=self.host, port=self.http_port)
+                    },
+                    headers={"Authorization": "Bearer secret"},
+                )
+
+            assert r.status == 200
+
+            data = r.json()
+
+            assert ("Authorization" in data) is expected_authorization
+
     def test_redirect_cross_host_headers_none(
         self, pool_manager_factory: PoolManagerFactory
     ) -> None:
