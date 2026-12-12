@@ -898,6 +898,26 @@ class TestConnectionPool:
         assert response.status == 200
         assert requested_urls == ["/", "http://localhost/next?x=1"]
 
+    def test_absolute_redirect_request_target_strips_userinfo(self) -> None:
+        redirect_response = HTTPResponse(
+            status=302,
+            headers={"location": "http://user:s3cr3t@localhost/next?x=1"},
+        )
+        final_response = HTTPResponse(status=200)
+
+        with HTTPConnectionPool(host="localhost", port=80) as pool:
+            with patch.object(
+                pool,
+                "_make_request",
+                side_effect=[redirect_response, final_response],
+            ) as mock_request:
+                response = pool.urlopen("GET", "/", retries=1)
+
+            requested_urls = [call.args[2] for call in mock_request.call_args_list]
+
+        assert response.status == 200
+        assert requested_urls == ["/", "http://localhost/next?x=1"]
+
     @pytest.mark.parametrize("retry_kind", ["status", "connection"])
     def test_scoped_ipv6_redirect_target_preserved_on_retry(
         self, retry_kind: str
