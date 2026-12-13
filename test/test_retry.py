@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import logging
 from test import DUMMY_POOL
 from unittest import mock
 
@@ -493,3 +494,21 @@ class TestRetry:
                 sleep_mock.assert_called_with(sleep_duration)
             else:
                 sleep_mock.assert_not_called()
+
+    def test_sleep_for_retry_logs_delay_before_sleeping(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        retry = Retry()
+        response = HTTPResponse(status=503, headers={"Retry-After": "3600"})
+        caplog.set_level(logging.DEBUG, logger="urllib3.util.retry")
+
+        messages_at_sleep: list[str] = []
+
+        def capture_logs_at_sleep(seconds: float) -> None:
+            messages_at_sleep.extend(r.getMessage() for r in caplog.records)
+
+        with mock.patch("time.sleep", side_effect=capture_logs_at_sleep) as sleep_mock:
+            retry.sleep(response)
+
+        sleep_mock.assert_called_once_with(3600)
+        assert any("3600" in message for message in messages_at_sleep)

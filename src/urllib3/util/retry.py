@@ -380,6 +380,7 @@ class Retry:
     def sleep_for_retry(self, response: BaseHTTPResponse) -> bool:
         retry_after = self.get_retry_after(response)
         if retry_after:
+            log.debug("Sleeping for Retry-After: %s seconds", retry_after)
             time.sleep(retry_after)
             return True
 
