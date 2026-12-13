@@ -1,0 +1,4 @@
+Fixed multipart part headers allowing CR/LF injection through values such as
+``Content-Type``. ``RequestField.render_headers()`` now rejects header names
+that are not valid tokens and header values containing CR, LF, or NUL, matching
+the existing escaping of field names and filenames.
