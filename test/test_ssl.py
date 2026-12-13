@@ -7,6 +7,7 @@ from unittest import mock
 
 import pytest
 
+from urllib3.connection import _ssl_wrap_socket_and_match_hostname
 from urllib3.exceptions import ProxySchemeUnsupported, SSLError
 from urllib3.util import ssl_
 
@@ -137,6 +138,53 @@ class TestSSL:
         ssl_.ssl_wrap_socket(sock, cert_reqs=ssl.CERT_NONE)
 
         context.load_default_certs.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ["cert_reqs", "load_default_certs_expected"],
+        [
+            (ssl.CERT_NONE, False),
+            (ssl.CERT_REQUIRED, True),
+        ],
+    )
+    def test_wrap_socket_and_match_hostname_load_default_certs(
+        self, cert_reqs: ssl.VerifyMode, load_default_certs_expected: bool
+    ) -> None:
+        # A plain HTTPSConnection passes ssl_context=None, so the context is
+        # created inside _ssl_wrap_socket_and_match_hostname(). Mock its
+        # creation (and the actual wrapping) to pin that load_default_certs()
+        # is skipped there for CERT_NONE, not only in ssl_.ssl_wrap_socket().
+        context = mock.create_autospec(ssl_.SSLContext)
+        context.load_default_certs = mock.Mock()
+
+        with (
+            mock.patch(
+                "urllib3.connection.create_urllib3_context", return_value=context
+            ),
+            mock.patch("urllib3.connection.ssl_wrap_socket", return_value=mock.Mock()),
+        ):
+            result = _ssl_wrap_socket_and_match_hostname(
+                mock.Mock(),
+                cert_reqs=cert_reqs,
+                ssl_version=None,
+                ssl_minimum_version=None,
+                ssl_maximum_version=None,
+                cert_file=None,
+                key_file=None,
+                key_password=None,
+                ca_certs=None,
+                ca_cert_dir=None,
+                ca_cert_data=None,
+                assert_hostname=False,
+                assert_fingerprint=None,
+                server_hostname="example.com",
+                ssl_context=None,
+            )
+
+        if load_default_certs_expected:
+            context.load_default_certs.assert_called_once_with()
+        else:
+            context.load_default_certs.assert_not_called()
+        assert result.is_verified is (cert_reqs == ssl.CERT_REQUIRED)
 
     def test_wrap_socket_no_ssltransport(self) -> None:
         with mock.patch("urllib3.util.ssl_.SSLTransport", None):
