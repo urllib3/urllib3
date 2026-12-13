@@ -983,6 +983,35 @@ class TestConnectionPool(DualHypercornDummyServerTestCase):
             # the pool should still contain poolsize elements
             assert http.pool.qsize() == http.pool.maxsize
 
+    def test_release_conn_false_with_preloaded_response(
+        self, pool_factory: PoolFactory
+    ) -> None:
+        # A preloaded response has been read in full, so its connection
+        # goes back to the pool even when release_conn=False.
+        with pool_factory(self.host, self.port, maxsize=1, block=True) as pool:
+            assert pool.pool is not None
+
+            for _ in range(2):
+                r = pool.request("GET", "/", release_conn=False, pool_timeout=1)
+                assert r.status == 200
+                assert r.data == b"Dummy server!"
+                assert r.connection is None
+                assert pool.pool.qsize() == 1
+
+            r = pool.request(
+                "GET",
+                "/redirect",
+                fields={"target": "/"},
+                release_conn=False,
+                pool_timeout=1,
+            )
+            assert r.status == 200
+            assert r.data == b"Dummy server!"
+            assert r.connection is None
+            assert pool.pool.qsize() == 1
+
+            assert pool.num_connections == 1
+
     def test_shutdown_on_connection_released_to_pool(
         self, pool_factory: PoolFactory
     ) -> None:

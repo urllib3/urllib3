@@ -776,7 +776,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
             # the response doesn't need to know about the connection. Otherwise
             # it will also try to release it and we'll have a double-release
             # mess.
-            response_conn = conn if not release_conn else None
+            response_conn = conn if not (release_conn or preload_content) else None
 
             # Make the request on the HTTPConnection object
             response = self._make_request(
@@ -796,6 +796,11 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
 
             # Everything went great!
             clean_exit = True
+            if preload_content:
+                # A preloaded response was already read in full inside
+                # getresponse(), so release the connection even when
+                # release_conn=False was passed.
+                release_this_conn = True
 
         except EmptyPoolError:
             # Didn't get a connection from the pool, no need to clean up
