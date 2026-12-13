@@ -47,10 +47,8 @@ urllib3 contains two experimental modules: `emscripten` and `http2`.
 
 ## Our Process
 
-The urllib3 maintainers validate private reports, determine the affected
-versions and severity, and coordinate with reporters through GitHub Security
-Advisories.
-
+- Intake and triage: We review private reports through GitHub Security Advisories
+  to confirm the issue, find affected versions, and assess severity.
 - Fix and review: We develop, review, and prepare patches (including backports
   to supported versions when appropriate) and mitigation guidance.
 - Timeline and embargo: We agree on a reasonable disclosure timeline based on
