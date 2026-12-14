@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import pytest
 
-from urllib3.connectionpool import HTTPConnectionPool
+from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
 from urllib3.exceptions import (
     LocationParseError,
     MaxRetryError,
@@ -119,6 +119,22 @@ class TestProxyManager:
         with ProxyManager("https://proxy:8080", use_forwarding_for_https=True) as p:
             assert p._proxy_requires_url_absolute_form(http_url)
             assert p._proxy_requires_url_absolute_form(https_url)
+
+    @pytest.mark.parametrize("scheme", ["https", "HTTPS", "Https"])
+    def test_connection_from_host_https_scheme_is_case_insensitive(
+        self, scheme: str
+    ) -> None:
+        with ProxyManager("http://proxy.local:3128") as p:
+            pool = p.connection_from_host("example.com", 443, scheme=scheme)
+            assert type(pool) is HTTPSConnectionPool
+            assert (pool.host, pool.port) == ("example.com", 443)
+
+    @pytest.mark.parametrize("scheme", ["http", "HTTP"])
+    def test_connection_from_host_http_scheme_goes_to_proxy(self, scheme: str) -> None:
+        with ProxyManager("http://proxy.local:3128") as p:
+            pool = p.connection_from_host("example.com", 80, scheme=scheme)
+            assert type(pool) is HTTPConnectionPool
+            assert (pool.host, pool.port) == ("proxy.local", 3128)
 
     @pytest.mark.parametrize("proxy_scheme", ["http", "https"])
     def test_absolute_form_request_target_strips_fragment_for_custom_pool(

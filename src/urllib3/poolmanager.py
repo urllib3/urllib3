@@ -371,8 +371,9 @@ class PoolManager(RequestMethods):
             if pool:
                 return pool
 
-            # Make a fresh ConnectionPool of the desired type
-            scheme = request_context["scheme"]
+            # Make a fresh ConnectionPool of the desired type. The scheme is
+            # case-insensitive, as in the pool key.
+            scheme = request_context["scheme"].lower()
             host = request_context["host"]
             port = request_context["port"]
             pool = self._new_pool(scheme, host, port, request_context=request_context)
@@ -652,7 +653,7 @@ class ProxyManager(PoolManager):
         scheme: str | None = "http",
         pool_kwargs: dict[str, typing.Any] | None = None,
     ) -> HTTPConnectionPool:
-        if scheme == "https":
+        if scheme is not None and scheme.lower() == "https":
             return super().connection_from_host(
                 host, port, scheme, pool_kwargs=pool_kwargs
             )
