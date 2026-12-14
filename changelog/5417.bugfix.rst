@@ -1,1 +1,1 @@
-Fixed ``parse_url()`` accepting URLs with credentials and an empty host, such as ``http://user:pass@/``. They now raise ``LocationParseError`` at parse time.
+Fixed ``parse_url()`` accepting URLs with credentials and an empty host, such as ``http://user:pass@/``. They now raise ``LocationParseError`` at parse time. A bare empty host without credentials (``http://:8080/``) still parses with ``host=''``, because ``requests`` maps that result to its own ``InvalidProxyURL`` and relies on the call not raising, so the rejection covers only the case that would carry credentials.

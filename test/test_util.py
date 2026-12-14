@@ -535,11 +535,24 @@ class TestUtil:
             "http://user:pass@:8080/",
             "http://@/",
             "ws://@/",
+            "http://user:pass@",
+            "http://u@",
+            "http://u@?q=1",
+            "http://u@#f",
+            "http://u@:8080",
+            "http://a@b@/",
         ],
     )
     def test_parse_url_empty_host_with_auth(self, url: str) -> None:
         # Credentials with an empty host are invalid and must raise
         # instead of returning ``host=''`` and leaking the credentials.
+        with pytest.raises(LocationParseError):
+            parse_url(url)
+
+    @pytest.mark.parametrize("url", ["u@/x", "//u@/x", "//u@/"])
+    def test_parse_url_schemeless_empty_host_with_auth(self, url: str) -> None:
+        # The scheme-less forms get the ``//`` prefix and reach the same
+        # check, so they raise for the same reason.
         with pytest.raises(LocationParseError):
             parse_url(url)
 
