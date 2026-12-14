@@ -115,17 +115,17 @@ method of the response:
     print(resp.json())
     # {"origin": "127.0.0.1"}
 
-Alternatively, Custom JSON libraries such as `orjson` can be used to encode data,
+Alternatively, Custom JSON libraries can be used to encode data,
 retrieve data by decoding and deserializing the :attr:`~response.HTTPResponse.data` 
 attribute of the response. When sending pre-encoded JSON with ``body``, set the
 ``Content-Type`` header explicitly; urllib3 does not infer it from the bytes:
 
 .. code-block:: python
 
-    import orjson
+    import any_json_library
     import urllib3
 
-    encoded_data = orjson.dumps({"attribute": "value"})
+    encoded_data = any_json_library.dumps({"attribute": "value"})
     resp = urllib3.request(
         "POST",
         "https://httpbin.org/post",
@@ -133,7 +133,7 @@ attribute of the response. When sending pre-encoded JSON with ``body``, set the
         headers={"Content-Type": "application/json"},
     )
 
-    print(orjson.loads(resp.data)["json"])
+    print(any_jason_library.loads(resp.data)["json"])
     # {'attribute': 'value'}
 
 Binary Content
