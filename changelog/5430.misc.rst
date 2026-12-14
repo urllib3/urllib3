@@ -1,0 +1,1 @@
+Moved private vulnerability reporting from Tidelift to `GitHub Security Advisories <https://github.com/urllib3/urllib3/security/advisories>`__.
