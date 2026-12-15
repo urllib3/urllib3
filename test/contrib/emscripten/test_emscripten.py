@@ -722,6 +722,7 @@ def test_open_close(
         conn.request("GET", f"http://{host}:{port}/")
         # we never connect to proxy (or if we do, browser handles it)
         assert conn.has_connected_to_proxy is False
+        assert conn.proxy_is_forwarding is False
         # now connection should be open
         assert conn.is_closed is False
         # and should have a response

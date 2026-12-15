@@ -737,13 +737,6 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
             self.proxy, self.proxy_config, destination_scheme
         )
 
-        # Merge the proxy headers. Only done when not using HTTP CONNECT. We
-        # have to copy the headers dict so we can safely change it without those
-        # changes being reflected in anyone else's copy.
-        if not http_tunnel_required:
-            headers = headers.copy()  # type: ignore[attr-defined]
-            headers.update(self.proxy_headers)  # type: ignore[union-attr]
-
         # Must keep the exception bound to a separate variable or else Python 3
         # complains about UnboundLocalError.
         err = None
@@ -778,6 +771,14 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
             # mess.
             response_conn = conn if not release_conn else None
 
+            # An HTTP redirect can reuse an HTTPS tunnel, so the URL alone
+            # doesn't tell us whether to add proxy headers. Keep them in a
+            # separate copy so redirects and retries don't inherit them.
+            outgoing_headers = headers
+            if self.proxy is not None and conn.proxy_is_forwarding:
+                outgoing_headers = outgoing_headers.copy()  # type: ignore[attr-defined]
+                outgoing_headers.update(self.proxy_headers)
+
             # Make the request on the HTTPConnection object
             response = self._make_request(
                 conn,
@@ -785,7 +786,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
                 url,
                 timeout=timeout_obj,
                 body=body,
-                headers=headers,
+                headers=outgoing_headers,
                 chunked=chunked,
                 retries=retries,
                 response_conn=response_conn,
@@ -911,7 +912,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
             if retries.remove_headers_on_redirect and not self.is_same_host(
                 redirect_location
             ):
-                new_headers = headers.copy()  # type: ignore[union-attr]
+                new_headers = headers.copy()  # type: ignore[attr-defined]
                 for header in headers:
                     if header.lower() in retries.remove_headers_on_redirect:
                         new_headers.pop(header, None)
