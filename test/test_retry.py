@@ -425,6 +425,20 @@ class TestRetry:
         retry = Retry()
         assert retry.parse_retry_after(value) == expected
 
+    def test_retry_after_zero_does_not_use_backoff(self) -> None:
+        # A zero Retry-After asks for an immediate retry, so it must not fall
+        # through to the configured exponential backoff.
+        response = HTTPResponse(status=503, headers={"Retry-After": "0"})
+        retry = Retry(backoff_factor=1)
+        retry = retry.increment("GET", "/", response=response)
+        retry = retry.increment("GET", "/", response=response)
+        assert retry.get_backoff_time() == 2
+
+        with mock.patch("time.sleep") as sleep_mock:
+            assert retry.sleep_for_retry(response) is True
+            retry.sleep(response)
+            sleep_mock.assert_not_called()
+
     @pytest.mark.parametrize("respect_retry_after_header", [True, False])
     def test_respect_retry_after_header_propagated(
         self, respect_retry_after_header: bool
