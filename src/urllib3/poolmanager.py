@@ -475,8 +475,11 @@ class PoolManager(RequestMethods):
         if not redirect_location:
             return response
 
-        # Support relative URLs for redirecting.
-        redirect_location = urljoin(url, redirect_location)
+        # Support relative URLs for redirecting. urljoin() can only resolve a
+        # reference against a base that carries a scheme, so a URL that came in
+        # without one is resolved against the scheme urlopen() used for it.
+        base_url = url if u.scheme else u._replace(scheme="http").url
+        redirect_location = urljoin(base_url, redirect_location)
 
         if response.status == 303:
             # Change the method according to RFC 9110, Section 15.4.4.

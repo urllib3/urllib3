@@ -1,0 +1,5 @@
+Fixed :class:`~urllib3.PoolManager` not resolving a redirect ``Location`` against
+the request URL when that URL had no scheme. A protocol-relative ``Location``
+passed the cross-origin check, so ``Authorization``, ``Cookie`` and
+``Proxy-Authorization`` were forwarded to the redirected host, and a
+path-relative ``Location`` failed with ``LocationValueError``.
