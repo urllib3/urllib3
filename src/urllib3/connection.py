@@ -1065,7 +1065,16 @@ def _ssl_wrap_socket_and_match_hostname(
     else:
         context = ssl_context
 
-    context.verify_mode = resolve_cert_reqs(cert_reqs)
+    # A caller-supplied context is commonly shared between pools and with the
+    # caller's own code, so keep the verification policy it arrived with: the
+    # lines below write this connection's 'cert_reqs' into 'verify_mode' and
+    # clear 'check_hostname' whenever urllib3 verifies the peer itself.
+    original_verify_mode = context.verify_mode
+    original_check_hostname = context.check_hostname
+
+    verify_mode = resolve_cert_reqs(cert_reqs)
+    context.verify_mode = verify_mode
+    check_hostname = context.check_hostname
 
     # In some cases, we want to verify hostnames ourselves
     if (
@@ -1079,6 +1088,7 @@ def _ssl_wrap_socket_and_match_hostname(
         or ssl_.IS_PYOPENSSL
         or not ssl_.HAS_NEVER_CHECK_COMMON_NAME
     ):
+        check_hostname = False
         context.check_hostname = False
 
     # Try to load OS default certs if none are given. We need to do the hasattr() check
@@ -1103,18 +1113,28 @@ def _ssl_wrap_socket_and_match_hostname(
         if is_ipaddress(normalized):
             server_hostname = normalized
 
-    ssl_sock = ssl_wrap_socket(
-        sock=sock,
-        keyfile=key_file,
-        certfile=cert_file,
-        key_password=key_password,
-        ca_certs=ca_certs,
-        ca_cert_dir=ca_cert_dir,
-        ca_cert_data=ca_cert_data,
-        server_hostname=server_hostname,
-        ssl_context=context,
-        tls_in_tls=tls_in_tls,
-    )
+    try:
+        ssl_sock = ssl_wrap_socket(
+            sock=sock,
+            keyfile=key_file,
+            certfile=cert_file,
+            key_password=key_password,
+            ca_certs=ca_certs,
+            ca_cert_dir=ca_cert_dir,
+            ca_cert_data=ca_cert_data,
+            server_hostname=server_hostname,
+            ssl_context=context,
+            tls_in_tls=tls_in_tls,
+        )
+    finally:
+        if not default_ssl_context:
+            # The handshake is over, so hand the caller's policy back.
+            # 'check_hostname' is cleared first because CPython refuses
+            # 'verify_mode = CERT_NONE' while it is set, and refuses
+            # 'check_hostname = True' while verify_mode is CERT_NONE.
+            context.check_hostname = False
+            context.verify_mode = original_verify_mode
+            context.check_hostname = original_check_hostname
 
     try:
         if assert_fingerprint:
@@ -1122,8 +1142,8 @@ def _ssl_wrap_socket_and_match_hostname(
                 ssl_sock.getpeercert(binary_form=True), assert_fingerprint
             )
         elif (
-            context.verify_mode != ssl.CERT_NONE
-            and not context.check_hostname
+            verify_mode != ssl.CERT_NONE
+            and not check_hostname
             and assert_hostname is not False
         ):
             cert: _TYPE_PEER_CERT_RET_DICT = ssl_sock.getpeercert()  # type: ignore[assignment]
@@ -1146,8 +1166,7 @@ def _ssl_wrap_socket_and_match_hostname(
 
         return _WrappedAndVerifiedSocket(
             socket=ssl_sock,
-            is_verified=context.verify_mode == ssl.CERT_REQUIRED
-            or bool(assert_fingerprint),
+            is_verified=verify_mode == ssl.CERT_REQUIRED or bool(assert_fingerprint),
         )
     except BaseException:
         ssl_sock.close()
