@@ -685,3 +685,13 @@ flag that isn't set by default, and then makes a HTTPS request:
 Note that this is different from passing an ``options`` argument to
 :func:`~urllib3.util.create_urllib3_context` because we don't overwrite
 the default options: we only add a new one.
+
+.. warning::
+
+    urllib3 may modify a supplied ``ssl_context`` in place. Connection setup can
+    change its ``verify_mode`` and ``check_hostname``, and can load its trust
+    store, client certificate, and ALPN configuration. A context reused with a
+    different TLS policy, or outside urllib3, can therefore retain a weakened
+    configuration. Use a separate
+    :class:`ssl.SSLContext <python:ssl.SSLContext>` for each TLS policy and avoid
+    sharing it across libraries.

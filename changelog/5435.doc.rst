@@ -1,0 +1,1 @@
+Documented that a caller-supplied ``ssl_context`` may be modified in place and should not be reused across differing TLS policies or libraries.
