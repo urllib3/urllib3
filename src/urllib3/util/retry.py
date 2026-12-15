@@ -445,7 +445,7 @@ class Retry:
             return True
 
         return bool(
-            self.total
+            (self.total is None or self.total)
             and self.respect_retry_after_header
             and has_retry_after
             and (status_code in self.RETRY_AFTER_STATUS_CODES)
