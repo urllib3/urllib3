@@ -57,6 +57,70 @@ class TestRequestField:
             "\r\n"
         )
 
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "text/plain\r\nInjected: yes",
+            "text/plain\nInjected: yes",
+            "text/plain\rInjected: yes",
+            "text/plain\x00",
+        ],
+    )
+    def test_render_headers_rejects_injected_content_type(self, value: str) -> None:
+        field = RequestField.from_tuples("file", ("a.txt", "data", value))
+        with pytest.raises(ValueError, match="Invalid header value"):
+            field.render_headers()
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"content_location": "/test\r\nInjected: yes"},
+            {"content_disposition": "form-data\r\nInjected: yes"},
+        ],
+    )
+    def test_render_headers_rejects_injected_multipart_headers(
+        self, kwargs: dict[str, str]
+    ) -> None:
+        field = RequestField("somename", "data")
+        field.make_multipart(**kwargs)
+        with pytest.raises(ValueError, match="Invalid header value"):
+            field.render_headers()
+
+    @pytest.mark.parametrize(
+        "headers",
+        [
+            {"X-Test": "ok\r\nInjected: yes"},
+            {"X-Test": "ok\nInjected: yes"},
+            {"Bad\r\nName": "value"},
+            {"Bad Name": "value"},
+            {"Bad:Name": "value"},
+            {"": "value"},
+        ],
+    )
+    def test_render_headers_rejects_injected_custom_headers(
+        self, headers: dict[str, str]
+    ) -> None:
+        field = RequestField("somename", "data", headers=headers)
+        with pytest.raises(ValueError, match="Invalid header"):
+            field.render_headers()
+
+    def test_render_headers_allows_non_ascii_and_escaped_values(self) -> None:
+        field = RequestField(
+            "somename",
+            "data",
+            headers={
+                "Content-Type": "text/plain; charset=utf-8; name=näme",
+                "X-Escaped": "already%0D%0Aescaped",
+                "X-Tab": "a\tb",
+                "X-Empty": "",
+            },
+        )
+        rendered = field.render_headers()
+        assert "name=näme" in rendered
+        assert "X-Escaped: already%0D%0Aescaped" in rendered
+        assert "X-Tab: a\tb" in rendered
+        assert "X-Empty" not in rendered
+
     def test_render_parts(self) -> None:
         field = RequestField("somename", "data")
         parts = field._render_parts({"name": "value", "filename": "value"})

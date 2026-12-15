@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import email.utils
 import mimetypes
+import re
 import typing
 
 _TYPE_FIELD_VALUE = typing.Union[str, bytes]
@@ -10,6 +11,13 @@ _TYPE_FIELD_VALUE_TUPLE = typing.Union[
     tuple[str, _TYPE_FIELD_VALUE],
     tuple[str, _TYPE_FIELD_VALUE, str],
 ]
+
+# RFC 7230 token characters, for validating multipart part header names.
+_HEADER_NAME_RE = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
+# CR, LF, and NUL in a header value would allow injecting additional
+# part headers. Other control characters are left alone: they cannot
+# start a new header line and may appear in existing filenames.
+_HEADER_VALUE_CTL_RE = re.compile(r"[\r\n\x00]")
 
 
 def guess_content_type(
@@ -297,15 +305,27 @@ class RequestField:
         sort_keys = ["Content-Disposition", "Content-Type", "Content-Location"]
         for sort_key in sort_keys:
             if self.headers.get(sort_key, False):
-                lines.append(f"{sort_key}: {self.headers[sort_key]}")
+                lines.append(self._render_header(sort_key, self.headers[sort_key]))
 
         for header_name, header_value in self.headers.items():
             if header_name not in sort_keys:
                 if header_value:
-                    lines.append(f"{header_name}: {header_value}")
+                    lines.append(self._render_header(header_name, header_value))
 
         lines.append("\r\n")
         return "\r\n".join(lines)
+
+    @staticmethod
+    def _render_header(name: str, value: str | None) -> str:
+        # Header names must be RFC 7230 tokens and values must not contain
+        # CR, LF, or NUL, otherwise a value such as a content type could
+        # inject additional part headers. Non-ASCII values are left as-is
+        # for backwards compatibility.
+        if not _HEADER_NAME_RE.fullmatch(name):
+            raise ValueError(f"Invalid header name: {name!r}")
+        if value is None or _HEADER_VALUE_CTL_RE.search(value):
+            raise ValueError(f"Invalid header value: {value!r}")
+        return f"{name}: {value}"
 
     def make_multipart(
         self,
