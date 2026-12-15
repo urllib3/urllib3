@@ -1,0 +1,3 @@
+Fixed ``urlopen()`` and ``PoolManager.urlopen()`` removing dot segments from the
+path of absolute URLs. The request target is now sent exactly as the caller
+provided it, matching the behavior for schemeless URLs.

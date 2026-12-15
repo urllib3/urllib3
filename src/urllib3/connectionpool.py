@@ -46,9 +46,9 @@ from .util.request import _TYPE_BODY_POSITION, set_file_position
 from .util.retry import Retry
 from .util.ssl_match_hostname import CertificateError
 from .util.timeout import _DEFAULT_TIMEOUT, _TYPE_DEFAULT, Timeout
-from .util.url import Url, _encode_target
+from .util.url import _PATH_CHARS, Url, _encode_invalid_chars, _encode_target
 from .util.url import _normalize_host as normalize_host
-from .util.url import parse_url
+from .util.url import _raw_path, parse_url
 from .util.util import to_str
 
 if typing.TYPE_CHECKING:
@@ -705,6 +705,14 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         else:
             parsed_url = parse_url(url)
             destination_scheme = parsed_url.scheme
+            # parse_url() removes dot segments from http(s) paths. The request
+            # target has to reach the server exactly as the caller wrote it,
+            # which is what the schemeless branch above already does.
+            raw_path = _raw_path(url)
+            if raw_path:
+                parsed_url = parsed_url._replace(
+                    path=_encode_invalid_chars(raw_path, _PATH_CHARS)
+                )
             url = to_str(parsed_url._replace(fragment=None).url)
 
         if headers is None:

@@ -1008,6 +1008,15 @@ class TestConnectionPool(DualHypercornDummyServerTestCase):
             response = pool.request("GET", "/echo_uri/seg0/../seg2")
             assert response.data == b"/echo_uri/seg0/../seg2?"
 
+    def test_preserves_path_dot_segments_absolute_url(
+        self, pool_factory: PoolFactory
+    ) -> None:
+        """ConnectionPool preserves dot segments in an absolute-form URI"""
+        with pool_factory(self.host, self.port) as pool:
+            url = f"{pool.scheme}://{self.host}:{self.port}/echo_uri/seg0/../seg2"
+            response = pool.request("GET", url)
+            assert response.data == b"/echo_uri/seg0/../seg2?"
+
     def test_default_user_agent_header(self, pool_factory: PoolFactory) -> None:
         """ConnectionPool has a default user agent"""
         default_ua = _get_default_user_agent()
