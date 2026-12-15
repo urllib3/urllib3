@@ -914,7 +914,10 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
             ):
                 new_headers = headers.copy()  # type: ignore[attr-defined]
                 for header in headers:
-                    if header.lower() in retries.remove_headers_on_redirect:
+                    if (
+                        to_str(header, "latin-1").lower()
+                        in retries.remove_headers_on_redirect
+                    ):
                         new_headers.pop(header, None)
                 headers = new_headers
 
