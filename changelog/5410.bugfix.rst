@@ -1,0 +1,4 @@
+Fixed ``Retry(respect_retry_after_header=False)`` being ignored on redirects.
+:class:`~urllib3.HTTPConnectionPool` and :class:`~urllib3.PoolManager` no
+longer sleep for the ``Retry-After`` header of a redirect response when it is
+disabled.
