@@ -1113,6 +1113,27 @@ class TestConnectionPool(DualHypercornDummyServerTestCase):
             )
 
     @pytest.mark.parametrize("chunked", [True, False])
+    def test_skip_header_unsupported_content_length_with_a_known_body_length(
+        self, pool_factory: PoolFactory, chunked: bool
+    ) -> None:
+        # With a body length known up front, the Content-Length check would
+        # otherwise reject SKIP_HEADER as an invalid length; putheader must
+        # still report that only Accept-Encoding, Host and User-Agent can be
+        # skipped.
+        with pool_factory(self.host, self.port) as pool:
+            with pytest.raises(
+                ValueError,
+                match="urllib3.util.SKIP_HEADER only supports 'Accept-Encoding', 'Host', 'User-Agent'",
+            ):
+                pool.request(
+                    "POST",
+                    "/headers",
+                    body=b"x",
+                    headers={"Content-Length": SKIP_HEADER},
+                    chunked=chunked,
+                )
+
+    @pytest.mark.parametrize("chunked", [True, False])
     @pytest.mark.parametrize("pool_request", [True, False])
     @pytest.mark.parametrize("header_type", [dict, HTTPHeaderDict])
     def test_headers_not_modified_by_request(
