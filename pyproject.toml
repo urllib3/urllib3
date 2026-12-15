@@ -42,9 +42,12 @@ requires-python = ">=3.10"
 dynamic = ["version"]
 
 [project.optional-dependencies]
+# Brotli compression support requires `output_buffer_limit` introduced
+# in brotli>=1.2.0.
+# brotlicffi 1.2.0.x is not supported due to GHSA-c576-wqhc-7pm8.
 brotli = [
   "brotli>=1.2.0; platform_python_implementation == 'CPython'",
-  "brotlicffi>=1.2.0.0; platform_python_implementation != 'CPython'"
+  "brotlicffi>=1.2.1.0; platform_python_implementation != 'CPython'"
 ]
 zstd = [
   "backports.zstd>=1.0.0; python_version<'3.14'",
