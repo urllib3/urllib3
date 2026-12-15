@@ -1,0 +1,1 @@
+Skip loading system default certificates when ``cert_reqs`` is ``CERT_NONE``, since certificate verification is disabled.

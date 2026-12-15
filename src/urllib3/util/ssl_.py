@@ -416,7 +416,11 @@ def ssl_wrap_socket(
         except OSError as e:
             raise SSLError(e) from e
 
-    elif ssl_context is None and hasattr(context, "load_default_certs"):
+    elif (
+        ssl_context is None
+        and context.verify_mode != ssl.CERT_NONE
+        and hasattr(context, "load_default_certs")
+    ):
         # try to load OS default certs; works well on Windows.
         context.load_default_certs()
 
