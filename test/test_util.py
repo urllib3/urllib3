@@ -25,7 +25,13 @@ from urllib3.exceptions import (
 from urllib3.util import is_fp_closed
 from urllib3.util.connection import _has_ipv6, allowed_gai_family, create_connection
 from urllib3.util.proxy import connection_requires_http_tunnel
-from urllib3.util.request import _FAILEDTELL, make_headers, rewind_body
+from urllib3.util.request import (
+    _FAILEDTELL,
+    _NOTREWINDABLE,
+    make_headers,
+    rewind_body,
+    set_file_position,
+)
 from urllib3.util.response import assert_header_parsing
 from urllib3.util.ssl_ import (
     _is_has_never_check_common_name_reliable,
@@ -919,6 +925,46 @@ class TestUtil:
 
         with pytest.raises(UnrewindableBodyError):
             rewind_body(NoSeek(), body_pos=2)
+
+    def test_rewind_body_not_rewindable(self) -> None:
+        body = (chunk for chunk in [b"test data"])
+
+        # Simulate a one-shot iterator body recorded by set_file_position.
+        with pytest.raises(
+            UnrewindableBodyError, match="cannot be rewound for redirect/retry"
+        ):
+            rewind_body(body, _NOTREWINDABLE)  # type: ignore[arg-type]
+
+    def test_set_file_position_one_shot_body(self) -> None:
+        # One-shot iterators are consumed when sent and cannot be rewound,
+        # so set_file_position records that a redirect/retry must fail.
+        assert set_file_position((c for c in [b"a"]), None) is _NOTREWINDABLE
+        assert set_file_position(iter([b"a"]), None) is _NOTREWINDABLE
+        assert set_file_position(map(bytes, [b"a"]), None) is _NOTREWINDABLE
+
+    def test_set_file_position_replayable_body(self) -> None:
+        # Bodies that can be sent again from scratch need no position.
+        assert set_file_position(b"data", None) is None
+        assert set_file_position("data", None) is None
+        assert set_file_position([b"a", b"b"], None) is None
+        assert set_file_position((b"a", b"b"), None) is None
+        assert set_file_position(bytearray(b"data"), None) is None
+        assert set_file_position(None, None) is None
+
+    def test_set_file_position_read_only_stream(self) -> None:
+        class ReadOnlyStream:
+            """A stream-like object with read() but no tell()."""
+
+            def __init__(self, data: bytes) -> None:
+                self._data = data
+                self._pos = 0
+
+            def read(self, n: int = -1) -> bytes:
+                chunk = self._data[self._pos :]
+                self._pos = len(self._data)
+                return chunk
+
+        assert set_file_position(ReadOnlyStream(b"data"), None) is _NOTREWINDABLE
 
     def test_add_stderr_logger(self) -> None:
         handler = add_stderr_logger(level=logging.INFO)  # Don't actually print debug

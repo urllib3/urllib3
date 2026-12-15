@@ -26,6 +26,7 @@ from .connection import (
 from .connection import port_by_scheme as port_by_scheme
 from .exceptions import (
     ClosedPoolError,
+    ConnectTimeoutError,
     EmptyPoolError,
     FullPoolError,
     HostChangedError,
@@ -841,6 +842,15 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
 
             # Keep track of the error for the retry warning.
             err = e
+
+            if isinstance(e, ConnectTimeoutError):
+                # The connection failed before the request was sent, so a
+                # one-shot body is still unconsumed and safe to send on the
+                # retry. Drop the recorded position so the retry records it
+                # fresh instead of failing as unrewindable; a failure after
+                # the body started sending keeps the recorded position and
+                # still fails loudly on the retry.
+                body_pos = None
 
         finally:
             if not clean_exit:

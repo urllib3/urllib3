@@ -1524,6 +1524,58 @@ class TestFileBodiesOnRetryOrRedirect(DualHypercornDummyServerTestCase):
             ):
                 pool.urlopen("PUT", url, headers=headers, body=body)
 
+    @pytest.mark.usefixtures("reset_retry_state")
+    def test_retry_with_one_shot_iterator_body(self, pool_factory: PoolFactory) -> None:
+        """Abort a retry instead of silently resending an empty body.
+
+        Regression test for issue #5362: a one-shot iterator body (for
+        example a generator) is consumed by the first attempt and cannot
+        be rewound, so a retry must fail loudly with
+        `UnrewindableBodyError` instead of reporting success with an
+        empty body.
+        """
+        body = (chunk for chunk in [b"PAYLOAD-1", b"PAYLOAD-2"])
+        retry = Retry(total=3, status_forcelist=[418])
+        headers = {"test-name": "test_retry_with_one_shot_iterator_body"}
+        with pool_factory(self.host, self.port, timeout=LONG_TIMEOUT) as pool:
+            with pytest.raises(
+                UnrewindableBodyError,
+                match="cannot be rewound for redirect/retry",
+            ):
+                pool.urlopen(
+                    "PUT",
+                    "/successful_retry",
+                    headers=headers,
+                    retries=retry,
+                    body=body,
+                    assert_same_host=False,
+                    redirect=False,
+                )
+
+    def test_redirect_with_one_shot_iterator_body(
+        self, pool_factory: PoolFactory
+    ) -> None:
+        """Abort a redirect instead of silently resending an empty body.
+
+        A 307 keeps the body, so the redirected request has to rewind
+        it; a one-shot iterator body cannot be rewound.
+        """
+        body = (chunk for chunk in [b"PAYLOAD-1", b"PAYLOAD-2"])
+        url = "/redirect?target=/echo&status=307"
+        with pool_factory(self.host, self.port, timeout=LONG_TIMEOUT) as pool:
+            with pytest.raises(
+                UnrewindableBodyError,
+                match="cannot be rewound for redirect/retry",
+            ):
+                pool.urlopen(
+                    "PUT",
+                    url,
+                    retries=Retry(total=3, status_forcelist=[418]),
+                    body=body,
+                    assert_same_host=False,
+                    redirect=True,
+                )
+
     def test_303_redirect_with_failed_tell(self, pool_factory: PoolFactory) -> None:
         """A 303 drops the body, so it never needs to be rewound"""
 

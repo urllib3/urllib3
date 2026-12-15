@@ -47,7 +47,14 @@ class _TYPE_FAILEDTELL(Enum):
 
 _FAILEDTELL: Final[_TYPE_FAILEDTELL] = _TYPE_FAILEDTELL.token
 
-_TYPE_BODY_POSITION = typing.Union[int, _TYPE_FAILEDTELL]
+
+class _TYPE_NOTREWINDABLE(Enum):
+    token = 0
+
+
+_NOTREWINDABLE: Final[_TYPE_NOTREWINDABLE] = _TYPE_NOTREWINDABLE.token
+
+_TYPE_BODY_POSITION = typing.Union[int, _TYPE_FAILEDTELL, _TYPE_NOTREWINDABLE]
 
 # When sending a request with these methods we aren't expecting
 # a body so don't need to set an explicit 'Content-Length: 0'
@@ -173,6 +180,29 @@ def make_headers(
     return headers
 
 
+def _is_one_shot_body(body: typing.Any) -> bool:
+    """
+    Whether sending ``body`` consumes it without a way to replay it.
+
+    ``str``/``bytes``/buffer objects and re-iterables (such as lists) can
+    be sent again from scratch, but one-shot iterators (such as generators)
+    and file-like objects without ``tell()`` cannot be rewound or replayed.
+    """
+    if isinstance(body, (str, bytes, bytearray, memoryview)):
+        return False
+    if hasattr(body, "read"):
+        # A file-like object without `tell()` is consumed by `read()` and
+        # cannot be rewound.
+        return True
+    try:
+        iterator = iter(body)
+    except TypeError:
+        # Not a body `body_to_chunks` can send; treat it as unrewindable
+        # rather than risking a silent empty resend.
+        return True
+    return iterator is body
+
+
 def set_file_position(
     body: typing.Any, pos: _TYPE_BODY_POSITION | None
 ) -> _TYPE_BODY_POSITION | None:
@@ -189,6 +219,12 @@ def set_file_position(
             # This differentiates from None, allowing us to catch
             # a failed `tell()` later when trying to rewind the body.
             pos = _FAILEDTELL
+    elif body is not None and _is_one_shot_body(body):
+        # The body is consumed when the request is sent and cannot be
+        # replayed or rewound. Record that so a redirect or retry fails
+        # loudly with `UnrewindableBodyError` instead of silently
+        # resending an empty body.
+        pos = _NOTREWINDABLE
 
     return pos
 
@@ -216,6 +252,11 @@ def rewind_body(body: typing.IO[typing.AnyStr], body_pos: _TYPE_BODY_POSITION) -
         raise UnrewindableBodyError(
             "Unable to record file position for rewinding "
             "request body during a redirect/retry."
+        )
+    elif body_pos is _NOTREWINDABLE:
+        raise UnrewindableBodyError(
+            "Request body cannot be rewound for redirect/retry: "
+            "it is a one-shot iterator or a stream without position tracking."
         )
     elif body_seek is None:
         raise UnrewindableBodyError("body does not implement seek.")

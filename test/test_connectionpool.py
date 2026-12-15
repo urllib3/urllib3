@@ -30,6 +30,7 @@ from urllib3.exceptions import (
     LocationParseError,
     LocationValueError,
     MaxRetryError,
+    NewConnectionError,
     ProtocolError,
     ReadTimeoutError,
     SSLError,
@@ -744,6 +745,67 @@ class TestConnectionPool:
                         retries=Retry(total=2, allowed_methods=["POST"]),
                         body_pos=None,
                     )
+
+    def test_retry_with_one_shot_iterator_body(self) -> None:
+        """
+        Regression test for issue #5362: if the body is a one-shot
+        iterator (for example a generator) and the request has to be
+        retried, fail loudly with `UnrewindableBodyError` instead of
+        silently resending an empty body and reporting success.
+
+        [1] <https://github.com/urllib3/urllib3/issues/5362>
+        """
+        body = (chunk for chunk in [b"PAYLOAD-1", b"PAYLOAD-2"])
+
+        with HTTPConnectionPool(host="localhost", maxsize=1) as pool:
+            with patch.object(
+                pool,
+                "_make_request",
+                side_effect=OSError("connection reset"),
+            ):
+                with pytest.raises(
+                    UnrewindableBodyError,
+                    match="cannot be rewound for redirect/retry",
+                ):
+                    pool.urlopen(
+                        "POST",
+                        "/",
+                        body=body,
+                        retries=Retry(total=2, allowed_methods=["POST"]),
+                        body_pos=None,
+                    )
+
+    def test_connect_retry_preserves_unconsumed_iterator_body(self) -> None:
+        """
+        A connect failure happens before the request body is sent, so a
+        one-shot iterator body is still unconsumed and the retry must send
+        it in full instead of failing with `UnrewindableBodyError`.
+        """
+        body = iter([b"payload"])
+        received: list[bytes] = []
+        attempts = 0
+
+        def make_request(
+            conn: HTTPConnection, method: str, url: str, **kwargs: typing.Any
+        ) -> HTTPResponse:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise NewConnectionError(conn, "connection refused before sending")
+            received.append(b"".join(kwargs["body"]))
+            return HTTPResponse(body=b"ok", status=200)
+
+        with HTTPConnectionPool(host="localhost", maxsize=1) as pool:
+            with patch.object(pool, "_make_request", side_effect=make_request):
+                response = pool.urlopen(
+                    "PUT",
+                    "/",
+                    body=body,
+                    retries=Retry(connect=1),
+                )
+        assert response.status == 200
+        assert attempts == 2
+        assert received == [b"payload"]
 
     def test_read_timeout_0_does_not_raise_bad_status_line_error(self) -> None:
         with HTTPConnectionPool(host="localhost", maxsize=1) as pool:

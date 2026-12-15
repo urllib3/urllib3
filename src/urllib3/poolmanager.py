@@ -26,6 +26,7 @@ from .exceptions import (
 from .response import BaseHTTPResponse
 from .util.connection import _TYPE_SOCKET_OPTIONS
 from .util.proxy import connection_requires_http_tunnel
+from .util.request import set_file_position
 from .util.retry import Retry
 from .util.timeout import Timeout
 from .util.url import Url, parse_url
@@ -464,6 +465,12 @@ class PoolManager(RequestMethods):
         if "headers" not in kw:
             kw["headers"] = self.headers
 
+        # Record the body's position before the first attempt so that a
+        # redirect to a different pool can rewind it. The pool records
+        # this itself too, but that value is lost when the redirect
+        # switches pools.
+        body_pos = set_file_position(kw.get("body"), kw.get("body_pos"))
+
         if self._proxy_requires_url_absolute_form(u):
             # Strip the fragment here but let the connection pool normalize the URL
             # to avoid decoding IPv6 zone identifiers twice.
@@ -489,6 +496,10 @@ class PoolManager(RequestMethods):
             kw["chunked"] = False
             kw["body_pos"] = None
             kw["headers"] = HTTPHeaderDict(kw["headers"])._prepare_for_method_change()
+        else:
+            # Keep the recorded body position so the redirected request
+            # can rewind the body, or fail loudly if it cannot be rewound.
+            kw["body_pos"] = body_pos
 
         retries = kw.get("retries", response.retries)
         if not isinstance(retries, Retry):

@@ -1,0 +1,7 @@
+Fixed a silent truncation of request bodies on retry or redirect:
+requests with a one-shot iterator body (for example a generator) or
+a stream without position tracking now raised ``UnrewindableBodyError``
+instead of being resent with an empty body. ``PoolManager`` also
+carried the recorded body position across pools when following a
+redirect, so seekable bodies were replayed in full. A connect failure
+still retried normally, because the body had not been sent yet.
