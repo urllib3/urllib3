@@ -682,6 +682,22 @@ flag that isn't set by default, and then makes a HTTPS request:
     with PoolManager(ssl_context=ctx) as pool:
         pool.request("GET", "https://www.google.com/")
 
+Configure the context before sharing it with a pool. Passing ``ssl_context``
+together with ``ca_certs``, ``ca_cert_dir``, ``cert_file`` or ``key_file``
+causes urllib3 to load those files into the context when each connection is
+created. Since a pool may create connections in multiple threads, this can
+mutate the same context concurrently. Load the certificate files into the
+context once, before creating the pool, and pass only ``ssl_context``:
+
+.. code-block:: python
+
+    ctx = create_urllib3_context()
+    ctx.load_verify_locations(cafile="ca.pem")
+    ctx.load_cert_chain(certfile="client.pem", keyfile="client.key")
+
+    with PoolManager(ssl_context=ctx) as pool:
+        pool.request("GET", "https://example.com/")
+
 Note that this is different from passing an ``options`` argument to
 :func:`~urllib3.util.create_urllib3_context` because we don't overwrite
 the default options: we only add a new one.
