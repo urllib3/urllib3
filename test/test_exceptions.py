@@ -23,6 +23,7 @@ from urllib3.exceptions import (
     NameResolutionError,
     NewConnectionError,
     ReadTimeoutError,
+    RetryAfterMaxExceededError,
 )
 from urllib3.response import HTTPResponse
 
@@ -39,6 +40,7 @@ class TestPickle:
             HTTPError("foo"),
             HTTPError("foo", IOError("foo")),
             MaxRetryError(HTTPConnectionPool("localhost"), "/", None),
+            RetryAfterMaxExceededError(3600.0, 60),
             LocationParseError("fake location"),
             ClosedPoolError(HTTPConnectionPool("localhost"), ""),
             EmptyPoolError(HTTPConnectionPool("localhost"), ""),
@@ -67,6 +69,19 @@ class TestPickle:
         if hasattr(exception, "_reason"):
             # reason is likely an exception so do string comparison instead
             assert str(exception._reason) == str(result._reason)  # type: ignore[attr-defined]
+
+    def test_retry_after_max_exceeded(self) -> None:
+        exception = RetryAfterMaxExceededError(3600.0, 60)
+        assert exception.retry_after == 3600.0
+        assert exception.retry_after_max == 60
+        assert "3600" in str(exception)
+        assert "60" in str(exception)
+
+        result = pickle.loads(pickle.dumps(exception))
+        assert isinstance(result, RetryAfterMaxExceededError)
+        assert result.retry_after == exception.retry_after
+        assert result.retry_after_max == exception.retry_after_max
+        assert repr(result) == repr(exception)
 
     def test_invalid_chunk_length(self) -> None:
         response = HTTPResponse(
