@@ -1,0 +1,1 @@
+Preserve rootless paths for URLs without an authority when parsing and reconstructing URIs such as ``mailto:``, ``urn:`` and ``tel:``.

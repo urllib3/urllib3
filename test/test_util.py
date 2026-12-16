@@ -149,6 +149,18 @@ class TestUtil:
         assert parsed_url.hostname == parsed_url.host == host
         assert parsed_url.port == port
 
+    @pytest.mark.parametrize(
+        "url",
+        ["mailto:user@example.com", "urn:isbn:0451450523", "tel:+15551234567"],
+    )
+    def test_parse_url_rootless_path_is_preserved(self, url: str) -> None:
+        parsed_url = parse_url(url)
+
+        assert parsed_url.host is None
+        assert parsed_url.path is not None
+        assert not parsed_url.path.startswith("/")
+        assert parsed_url.url == url
+
     def test_encode_invalid_chars_none(self) -> None:
         assert _encode_invalid_chars(None, set()) is None
 

@@ -117,7 +117,7 @@ class Url(
         query: str | None = None,
         fragment: str | None = None,
     ):
-        if path and not path.startswith("/"):
+        if path and not path.startswith("/") and (host is not None or scheme is None):
             path = "/" + path
         if scheme is not None:
             scheme = scheme.lower()
@@ -240,7 +240,9 @@ class Url(
 
         # We use "is not None" we want things to happen with empty strings (or 0 port)
         if scheme is not None:
-            url += scheme + "://"
+            url += scheme + ":"
+            if host is not None:
+                url += "//"
         if auth is not None:
             url += auth + "@"
         if host is not None:
