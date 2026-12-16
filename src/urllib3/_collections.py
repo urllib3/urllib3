@@ -18,6 +18,14 @@ if typing.TYPE_CHECKING:
         def __getitem__(self, key: str) -> str: ...
 
 
+def _validate_header_name(name: str | bytes) -> None:
+    """Raise ValueError if a header name contains whitespace."""
+    if isinstance(name, bytes):
+        name = name.decode("latin-1")
+    if isinstance(name, str) and any(char.isspace() for char in name):
+        raise ValueError(f"Header name cannot contain whitespace: {name!r}")
+
+
 __all__ = ["RecentlyUsedContainer", "HTTPHeaderDict"]
 
 
@@ -250,6 +258,8 @@ class HTTPHeaderDict(typing.MutableMapping[str, str]):
             self.extend(kwargs)
 
     def __setitem__(self, key: str, val: str) -> None:
+        _validate_header_name(key)
+
         # avoid a bytes/str comparison by decoding before httplib
         if isinstance(key, bytes):
             key = key.decode("latin-1")
@@ -323,6 +333,8 @@ class HTTPHeaderDict(typing.MutableMapping[str, str]):
         >>> list(headers.items())
         [('foo', 'bar'), ('foo', 'baz, quz')]
         """
+        _validate_header_name(key)
+
         # avoid a bytes/str comparison by decoding before httplib
         if isinstance(key, bytes):
             key = key.decode("latin-1")
