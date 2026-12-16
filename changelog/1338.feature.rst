@@ -1,0 +1,1 @@
+Added ``raise_on_retry_after_max`` to ``Retry`` so a ``Retry-After`` delay longer than ``retry_after_max`` raises ``RetryAfterMaxExceededError`` instead of silently shortening the wait, letting callers schedule a later attempt themselves.

@@ -106,6 +106,32 @@ class MaxRetryError(RequestError):
         return self.__class__, (None, self.url, self.reason)
 
 
+class RetryAfterMaxExceededError(HTTPError):
+    """Raised when a ``Retry-After`` value exceeds the configured maximum.
+
+    Raised by :class:`~urllib3.util.retry.Retry` when the
+    ``raise_on_retry_after_max`` option is enabled and a server requests a
+    longer wait than ``retry_after_max`` allows, instead of silently
+    shortening the wait to the maximum.
+
+    :param float retry_after: The delay in seconds requested by the server
+        via the ``Retry-After`` header, before any maximum is applied.
+    :param int retry_after_max: The configured maximum delay in seconds.
+    """
+
+    def __init__(self, retry_after: float, retry_after_max: int) -> None:
+        self.retry_after = retry_after
+        self.retry_after_max = retry_after_max
+        super().__init__(
+            f"Retry-After delay of {retry_after} seconds exceeds "
+            f"the maximum of {retry_after_max} seconds"
+        )
+
+    def __reduce__(self) -> _TYPE_REDUCE_RESULT:
+        # For pickling purposes.
+        return self.__class__, (self.retry_after, self.retry_after_max)
+
+
 class HostChangedError(RequestError):
     """Raised when an existing pool gets a request for a foreign host."""
 

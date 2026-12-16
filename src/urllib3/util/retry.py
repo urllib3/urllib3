@@ -20,6 +20,7 @@ from ..exceptions import (
     ProxyError,
     ReadTimeoutError,
     ResponseError,
+    RetryAfterMaxExceededError,
 )
 from .util import reraise
 
@@ -196,6 +197,13 @@ class Retry:
         Retry-After headers. Defaults to :attr:`Retry.DEFAULT_RETRY_AFTER_MAX`.
         Any Retry-After headers larger than this value will be limited to this
         value.
+
+    :param bool raise_on_retry_after_max: Whether, if a Retry-After header
+        requests a wait longer than ``retry_after_max``, to raise a
+        :class:`~urllib3.exceptions.RetryAfterMaxExceededError` instead of
+        silently limiting the wait to ``retry_after_max``. The exception
+        carries the requested delay so callers can schedule a later attempt
+        themselves. Defaults to ``False``, preserving the limiting behavior.
     """
 
     #: Default methods to be used for ``allowed_methods``
@@ -243,6 +251,7 @@ class Retry:
         ] = DEFAULT_REMOVE_HEADERS_ON_REDIRECT,
         backoff_jitter: float = 0.0,
         retry_after_max: int = DEFAULT_RETRY_AFTER_MAX,
+        raise_on_retry_after_max: bool = False,
     ) -> None:
         self.total = total
         self.connect = connect
@@ -269,6 +278,7 @@ class Retry:
         self.backoff_factor = backoff_factor
         self.backoff_max = backoff_max
         self.retry_after_max = retry_after_max
+        self.raise_on_retry_after_max = raise_on_retry_after_max
         self.raise_on_redirect = raise_on_redirect
         self.raise_on_status = raise_on_status
         self.history = history or ()
@@ -291,6 +301,7 @@ class Retry:
             backoff_factor=self.backoff_factor,
             backoff_max=self.backoff_max,
             retry_after_max=self.retry_after_max,
+            raise_on_retry_after_max=self.raise_on_retry_after_max,
             raise_on_redirect=self.raise_on_redirect,
             raise_on_status=self.raise_on_status,
             history=self.history,
@@ -363,6 +374,8 @@ class Retry:
 
         # Check the seconds do not exceed the specified maximum
         if seconds > self.retry_after_max:
+            if self.raise_on_retry_after_max:
+                raise RetryAfterMaxExceededError(seconds, self.retry_after_max)
             seconds = self.retry_after_max
 
         return seconds
