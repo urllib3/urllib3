@@ -1,0 +1,1 @@
+Ensure HTTPS CONNECT tunnel setup counts against the total request timeout.
