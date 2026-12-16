@@ -117,7 +117,10 @@ class Url(
         query: str | None = None,
         fragment: str | None = None,
     ):
-        if path and not path.startswith("/"):
+        # A path only needs to be absolute when the URI has an authority
+        # (RFC 3986 3.3); a rootless path is valid without one, as in
+        # "mailto:user@example.com".
+        if path and not path.startswith("/") and host is not None:
             path = "/" + path
         if scheme is not None:
             scheme = scheme.lower()
@@ -240,7 +243,12 @@ class Url(
 
         # We use "is not None" we want things to happen with empty strings (or 0 port)
         if scheme is not None:
-            url += scheme + "://"
+            # The "//" that starts an authority is only present when the URI
+            # actually has one, so rootless URIs stay rootless.
+            if auth is not None or host is not None or port is not None:
+                url += scheme + "://"
+            else:
+                url += scheme + ":"
         if auth is not None:
             url += auth + "@"
         if host is not None:
