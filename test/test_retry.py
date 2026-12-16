@@ -12,6 +12,7 @@ from urllib3.exceptions import (
     MaxRetryError,
     ReadTimeoutError,
     ResponseError,
+    RetryAfterMaxExceededError,
     SSLError,
 )
 from urllib3.response import HTTPResponse
@@ -219,6 +220,56 @@ class TestRetry:
         retry = Retry(retry_after_max=1)
         assert retry.parse_retry_after(str(1)) == 1
         assert retry.parse_retry_after(str(2)) == 1
+
+    def test_raise_on_retry_after_max(self) -> None:
+        """Exceeding retry_after_max raises instead of capping when opted in"""
+        retry = Retry(retry_after_max=60, raise_on_retry_after_max=True)
+
+        # Values at or below the maximum are returned unchanged.
+        assert retry.parse_retry_after("30") == 30
+        assert retry.parse_retry_after("60") == 60
+
+        with pytest.raises(RetryAfterMaxExceededError) as excinfo:
+            retry.parse_retry_after("3600")
+        assert excinfo.value.retry_after == 3600
+        assert excinfo.value.retry_after_max == 60
+
+    def test_raise_on_retry_after_max_http_date(self) -> None:
+        """The HTTP-date form of Retry-After also raises when opted in"""
+        retry = Retry(retry_after_max=60, raise_on_retry_after_max=True)
+
+        with (
+            mock.patch(
+                "time.time",
+                return_value=datetime.datetime(
+                    2019, 6, 3, 11, tzinfo=datetime.timezone.utc
+                ).timestamp(),
+            ),
+            pytest.raises(RetryAfterMaxExceededError) as excinfo,
+        ):
+            # One hour in the future, mirroring the sleep tests below.
+            retry.parse_retry_after("Mon, 3 Jun 2019 12:00:00 UTC")
+        assert excinfo.value.retry_after == 3600
+        assert excinfo.value.retry_after_max == 60
+
+    def test_raise_on_retry_after_max_sleep(self) -> None:
+        """Retry.sleep raises instead of sleeping when the wait is too long"""
+        retry = Retry(retry_after_max=60, raise_on_retry_after_max=True)
+        response = HTTPResponse(status=503, headers={"Retry-After": "3600"})
+
+        with (
+            mock.patch("time.sleep") as sleep_mock,
+            pytest.raises(RetryAfterMaxExceededError),
+        ):
+            retry.sleep(response)
+        sleep_mock.assert_not_called()
+
+    def test_raise_on_retry_after_max_preserved_by_new(self) -> None:
+        """The option survives Retry.new() and increment(), like other options"""
+        retry = Retry(raise_on_retry_after_max=True)
+        assert retry.new().raise_on_retry_after_max is True
+        assert retry.increment(method="GET").raise_on_retry_after_max is True
+        assert Retry().raise_on_retry_after_max is False
 
     def test_backoff_jitter(self) -> None:
         """Backoff with jitter is computed correctly"""
