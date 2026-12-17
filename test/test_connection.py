@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime
 import socket
+import ssl
 import typing
 from http.client import HTTPMessage, ResponseNotReady
 from unittest import mock
@@ -317,6 +318,164 @@ class TestConnection:
             with pytest.raises(ImplementationCertificateError):
                 conn.connect()
 
+        context.wrap_socket.return_value.close.assert_called_once_with()
+
+    def test_user_context_check_hostname_false_skips_hostname_matching(self) -> None:
+        context = mock.create_autospec(ssl_.SSLContext)
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_REQUIRED
+        context.wrap_socket.return_value.getpeercert.return_value = {
+            "subjectAltName": (("DNS", "example.com"),)
+        }
+        conn = HTTPSConnection("google.com", port=443, ssl_context=context)
+        with mock.patch.object(conn, "_new_conn"):
+            conn.connect()
+
+        context.wrap_socket.return_value.getpeercert.assert_not_called()
+        assert conn.is_verified is True
+        assert context.check_hostname is False
+
+    def test_user_context_check_hostname_false_with_matching_assert_hostname(
+        self,
+    ) -> None:
+        context = mock.create_autospec(ssl_.SSLContext)
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_REQUIRED
+        context.wrap_socket.return_value.getpeercert.return_value = {
+            "subjectAltName": (("DNS", "example.com"),)
+        }
+        conn = HTTPSConnection(
+            "google.com", port=443, assert_hostname="example.com", ssl_context=context
+        )
+        with mock.patch.object(conn, "_new_conn"):
+            conn.connect()
+
+        context.wrap_socket.return_value.getpeercert.assert_called_once_with()
+        assert conn.is_verified is True
+        assert context.check_hostname is False
+
+    def test_user_context_check_hostname_false_with_mismatching_assert_hostname(
+        self,
+    ) -> None:
+        context = mock.create_autospec(ssl_.SSLContext)
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_REQUIRED
+        context.wrap_socket.return_value.getpeercert.return_value = {
+            "subjectAltName": (("DNS", "google.com"),)
+        }
+        conn = HTTPSConnection(
+            "google.com", port=443, assert_hostname="example.com", ssl_context=context
+        )
+        with mock.patch.object(conn, "_new_conn"):
+            with pytest.raises(ImplementationCertificateError):
+                conn.connect()
+
+        context.wrap_socket.return_value.close.assert_called_once_with()
+
+    def test_user_context_check_hostname_true_with_assert_hostname_false(self) -> None:
+        context = mock.create_autospec(ssl_.SSLContext)
+        context.check_hostname = True
+        context.verify_mode = ssl.CERT_REQUIRED
+        check_hostname_during_wrap: list[bool] = []
+
+        def fake_wrap_socket(*args: typing.Any, **kwargs: typing.Any) -> mock.MagicMock:
+            check_hostname_during_wrap.append(context.check_hostname)
+            ssl_sock = mock.MagicMock()
+            ssl_sock.getpeercert.return_value = {
+                "subjectAltName": (("DNS", "example.com"),)
+            }
+            return ssl_sock
+
+        context.wrap_socket.side_effect = fake_wrap_socket
+        conn = HTTPSConnection(
+            "google.com", port=443, assert_hostname=False, ssl_context=context
+        )
+        with mock.patch.object(conn, "_new_conn"):
+            conn.connect()
+
+        assert check_hostname_during_wrap == [False]
+        assert context.check_hostname is True
+        assert conn.is_verified is True
+
+    def test_user_context_check_hostname_restored_on_wrap_error(self) -> None:
+        context = mock.create_autospec(ssl_.SSLContext)
+        context.check_hostname = True
+        context.verify_mode = ssl.CERT_REQUIRED
+        context.wrap_socket.side_effect = ssl.SSLError("handshake failed")
+
+        conn = HTTPSConnection(
+            "google.com", port=443, assert_hostname=False, ssl_context=context
+        )
+        with mock.patch.object(conn, "_new_conn"):
+            with pytest.raises(ssl.SSLError):
+                conn.connect()
+
+        assert context.check_hostname is True
+
+    def test_user_context_reused_without_never_check_common_name(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(ssl_, "HAS_NEVER_CHECK_COMMON_NAME", False)
+        context = mock.create_autospec(ssl_.SSLContext)
+        context.check_hostname = True
+        context.verify_mode = ssl.CERT_REQUIRED
+        context.hostname_checks_common_name = False
+        context.wrap_socket.return_value.getpeercert.return_value = {
+            "subjectAltName": (("DNS", "google.com"),)
+        }
+
+        conn1 = HTTPSConnection("google.com", port=443, ssl_context=context)
+        with mock.patch.object(conn1, "_new_conn"):
+            conn1.connect()
+
+        assert context.check_hostname is True
+
+        context.wrap_socket.return_value.getpeercert.return_value = {
+            "subjectAltName": (("DNS", "example.com"),)
+        }
+        conn2 = HTTPSConnection("google.com", port=443, ssl_context=context)
+        with mock.patch.object(conn2, "_new_conn"):
+            with pytest.raises(ImplementationCertificateError):
+                conn2.connect()
+
+        assert context.check_hostname is True
+
+    def test_user_context_pyopenssl_still_matches_hostname(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(ssl_, "IS_PYOPENSSL", True)
+        context = mock.create_autospec(ssl_.SSLContext)
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_REQUIRED
+        context.hostname_checks_common_name = False
+        context.wrap_socket.return_value.getpeercert.return_value = {
+            "subjectAltName": (("DNS", "example.com"),)
+        }
+        conn = HTTPSConnection("google.com", port=443, ssl_context=context)
+        with mock.patch.object(conn, "_new_conn"):
+            with pytest.raises(ImplementationCertificateError):
+                conn.connect()
+
+        context.wrap_socket.return_value.close.assert_called_once_with()
+
+    def test_default_context_cert_optional_still_matches_hostname(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        context = mock.create_autospec(ssl_.SSLContext)
+        context.options = 0
+        context.verify_flags = 0
+        context.post_handshake_auth = None
+        context.wrap_socket.return_value.getpeercert.return_value = {
+            "subjectAltName": (("DNS", "example.com"),)
+        }
+        monkeypatch.setattr(ssl_, "SSLContext", lambda *_, **__: context)
+
+        conn = HTTPSConnection("google.com", port=443, cert_reqs=ssl.CERT_OPTIONAL)
+        with mock.patch.object(conn, "_new_conn"):
+            with pytest.raises(ImplementationCertificateError):
+                conn.connect()
+
+        assert context.check_hostname is False
         context.wrap_socket.return_value.close.assert_called_once_with()
 
     @pytest.mark.parametrize(
