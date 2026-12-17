@@ -1,0 +1,3 @@
+Fixed user-provided ``ssl.SSLContext`` instances with ``check_hostname=False``
+still triggering urllib3 hostname verification when ``assert_hostname`` was not
+explicitly set.
