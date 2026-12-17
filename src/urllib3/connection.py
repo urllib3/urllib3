@@ -1113,6 +1113,18 @@ def _ssl_wrap_socket_and_match_hostname(
         if is_ipaddress(normalized):
             server_hostname = normalized
 
+    def restore_context_policy() -> None:
+        # Hand the caller's policy back once this connection has finished
+        # reading it. A pyOpenSSL context is left alone because it refuses to
+        # be mutated once it has created a Connection.
+        if not default_ssl_context and isinstance(context, ssl.SSLContext):
+            # 'check_hostname' is cleared first because CPython refuses
+            # 'verify_mode = CERT_NONE' while it is set, and refuses
+            # 'check_hostname = True' while verify_mode is CERT_NONE.
+            context.check_hostname = False
+            context.verify_mode = original_verify_mode
+            context.check_hostname = original_check_hostname
+
     try:
         ssl_sock = ssl_wrap_socket(
             sock=sock,
@@ -1126,16 +1138,12 @@ def _ssl_wrap_socket_and_match_hostname(
             ssl_context=context,
             tls_in_tls=tls_in_tls,
         )
-    finally:
-        if not default_ssl_context:
-            # The handshake is over, so hand the caller's policy back.
-            # 'check_hostname' is cleared first because CPython refuses
-            # 'verify_mode = CERT_NONE' while it is set, and refuses
-            # 'check_hostname = True' while verify_mode is CERT_NONE.
-            context.check_hostname = False
-            context.verify_mode = original_verify_mode
-            context.check_hostname = original_check_hostname
+    except BaseException:
+        restore_context_policy()
+        raise
 
+    # The restore has to wait until the checks below are done: 'getpeercert()'
+    # returns an empty dict once 'verify_mode' is back to CERT_NONE.
     try:
         if assert_fingerprint:
             _assert_fingerprint(
@@ -1171,6 +1179,8 @@ def _ssl_wrap_socket_and_match_hostname(
     except BaseException:
         ssl_sock.close()
         raise
+    finally:
+        restore_context_policy()
 
 
 def _match_hostname(

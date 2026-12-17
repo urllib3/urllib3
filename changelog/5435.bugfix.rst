@@ -1,5 +1,6 @@
 Fixed a caller-supplied ``ssl_context`` keeping the relaxed ``check_hostname``
 and ``verify_mode`` that urllib3 sets on it while connecting. The verification
-policy the context was given is now restored once the handshake is done, so it
-no longer leaks into other connection pools that share the context or into the
-caller's own use of it.
+policy the context was given is now restored once the connection is done with
+it, so it no longer leaks into other connection pools that share the context or
+into the caller's own use of it. A ``pyOpenSSL`` context is left as-is, because
+it refuses to be mutated after it has created a connection.

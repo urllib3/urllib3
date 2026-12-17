@@ -346,6 +346,33 @@ class TestConnection:
         assert context.check_hostname is check_hostname
 
     @pytest.mark.parametrize(
+        "check_hostname, connection_kwargs",
+        [
+            (True, {"assert_hostname": False}),
+            (False, {"cert_reqs": "CERT_NONE"}),
+        ],
+    )
+    @mock.patch("urllib3.connection.ssl_wrap_socket")
+    def test_supplied_ssl_context_keeps_its_verification_policy_on_handshake_failure(
+        self,
+        ssl_wrap_socket: mock.MagicMock,
+        check_hostname: bool,
+        connection_kwargs: dict[str, typing.Any],
+    ) -> None:
+        ssl_wrap_socket.side_effect = ConnectionResetError
+        context = ssl_.create_urllib3_context()
+        context.check_hostname = check_hostname
+        conn = HTTPSConnection(
+            "google.com", port=443, ssl_context=context, **connection_kwargs
+        )
+        with mock.patch.object(conn, "_new_conn"):
+            with pytest.raises(ConnectionResetError):
+                conn.connect()
+
+        assert context.verify_mode == ssl.CERT_REQUIRED
+        assert context.check_hostname is check_hostname
+
+    @pytest.mark.parametrize(
         "accept_encoding",
         [
             "Accept-Encoding",
