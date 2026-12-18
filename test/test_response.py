@@ -1362,6 +1362,189 @@ class TestResponse:
         n3 = resp.readinto(buf3)
         assert n3 == 0
 
+    def test_readinto_uses_fp_readinto_directly(self) -> None:
+        class TrackingBytesIO(BytesIO):
+            def __init__(self, initial_bytes: bytes) -> None:
+                super().__init__(initial_bytes)
+                self.read_calls = 0
+                self.readinto_calls = 0
+
+            def read(self, size: int | None = -1) -> bytes:
+                self.read_calls += 1
+                return super().read(size)
+
+            def readinto(self, b: typing.Any) -> int:
+                self.readinto_calls += 1
+                return super().readinto(b)
+
+        fp = TrackingBytesIO(b"hello world")
+        resp = HTTPResponse(
+            fp,
+            headers={"Content-Length": "11"},
+            preload_content=False,
+        )
+        buf = bytearray(5)
+        assert resp.readinto(buf) == 5
+        assert buf == b"hello"
+        assert fp.readinto_calls == 1
+        assert fp.read_calls == 0
+        assert resp.tell() == 5
+        assert resp.length_remaining == 6
+
+        buf2 = bytearray(10)
+        assert resp.readinto(buf2) == 6
+        assert buf2[:6] == b" world"
+        assert fp.readinto_calls == 2
+        assert fp.read_calls == 0
+        assert resp.tell() == 11
+        assert resp.length_remaining == 0
+
+        assert resp.readinto(buf2) == 0
+        assert fp.closed
+
+    def test_readinto_chunked_http_response(self) -> None:
+        raw_response = (
+            b"HTTP/1.1 200 OK\r\n"
+            b"Transfer-Encoding: chunked\r\n"
+            b"\r\n"
+            b"5\r\nhello\r\n"
+            b"6\r\n world\r\n"
+            b"0\r\n\r\n"
+        )
+
+        class FakeSocket:
+            def makefile(self, mode: str) -> BytesIO:
+                return BytesIO(raw_response)
+
+        http_resp = httplib.HTTPResponse(FakeSocket())  # type: ignore[arg-type]
+        http_resp.begin()
+        resp = HTTPResponse(
+            body=http_resp,
+            headers=dict(http_resp.getheaders()),
+            status=http_resp.status,
+            preload_content=False,
+            original_response=http_resp,
+        )
+
+        buf = bytearray(16)
+        n = resp.readinto(buf)
+        assert n == 11
+        assert buf[:n] == b"hello world"
+        assert resp.tell() == 11
+        assert resp.readinto(buf) == 0
+
+    def test_readinto_enforce_content_length_incomplete(self) -> None:
+        fp = BytesIO(b"short")
+        resp = HTTPResponse(
+            fp,
+            headers={"Content-Length": "10"},
+            preload_content=False,
+            enforce_content_length=True,
+        )
+        buf = bytearray(10)
+        assert resp.readinto(buf) == 5
+        assert buf[:5] == b"short"
+        assert resp.length_remaining == 5
+
+        with pytest.raises(ProtocolError) as ctx:
+            resp.readinto(buf)
+        assert isinstance(ctx.value.args[1], IncompleteRead)
+
+    def test_readinto_mixed_with_read(self) -> None:
+        fp = BytesIO(b"abcdefghij")
+        resp = HTTPResponse(
+            fp,
+            headers={"Content-Length": "10"},
+            preload_content=False,
+        )
+        assert resp.read(3) == b"abc"
+        buf = bytearray(4)
+        assert resp.readinto(buf) == 4
+        assert buf == b"defg"
+        assert resp.tell() == 7
+        assert resp.length_remaining == 3
+        assert resp.read() == b"hij"
+        assert resp.tell() == 10
+        assert resp.length_remaining == 0
+
+    def test_readinto_gzip_falls_back_to_decode(self) -> None:
+        compressed = gzip.compress(b"hello gzip world")
+        fp = BytesIO(compressed)
+        resp = HTTPResponse(
+            fp,
+            headers={"Content-Encoding": "gzip"},
+            preload_content=False,
+            decode_content=True,
+        )
+        buf = bytearray(32)
+        n = resp.readinto(buf)
+        assert n == len(b"hello gzip world")
+        assert buf[:n] == b"hello gzip world"
+        assert resp.readinto(buf) == 0
+
+        # With decode_content=False, readinto reads raw compressed bytes directly.
+        fp_raw = BytesIO(compressed)
+        resp_raw = HTTPResponse(
+            fp_raw,
+            headers={"Content-Encoding": "gzip"},
+            preload_content=False,
+            decode_content=False,
+        )
+        buf_raw = bytearray(len(compressed))
+        n_raw = resp_raw.readinto(buf_raw)
+        assert n_raw == len(compressed)
+        assert bytes(buf_raw) == compressed
+
+    def test_readinto_fallback_without_fp_readinto(self) -> None:
+        class ReadOnlyFP:
+            def __init__(self, data: bytes) -> None:
+                self._buf = BytesIO(data)
+                self.closed = False
+
+            def read(self, amt: int | None = None) -> bytes:
+                return self._buf.read(amt)
+
+            def close(self) -> None:
+                self.closed = True
+
+        resp = HTTPResponse(ReadOnlyFP(b"fallback"), preload_content=False)  # type: ignore[arg-type]
+        buf = bytearray(16)
+        n = resp.readinto(buf)
+        assert n == 8
+        assert buf[:n] == b"fallback"
+        assert resp.readinto(buf) == 0
+
+    def test_readinto_empty_buffer(self) -> None:
+        fp = BytesIO(b"data")
+        resp = HTTPResponse(fp, preload_content=False)
+        assert resp.readinto(bytearray(0)) == 0
+        assert not fp.closed
+        buf = bytearray(4)
+        assert resp.readinto(buf) == 4
+        assert buf == b"data"
+
+    def test_readinto_closed_fp(self) -> None:
+        fp = BytesIO(b"data")
+        fp.close()
+        resp = HTTPResponse(fp, preload_content=False)
+        assert resp.readinto(bytearray(4)) == 0
+
+    def test_readinto_pyopenssl_large_buffer_fallback(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import urllib3.util as util_mod
+
+        class FakeLargeBuffer:
+            def __len__(self) -> int:
+                return 2**31
+
+        fp = BytesIO(b"abc")
+        resp = HTTPResponse(fp, preload_content=False)
+        monkeypatch.setattr(util_mod, "IS_PYOPENSSL", True)
+        with mock.patch.object(BaseHTTPResponse, "readinto", return_value=3) as mocked:
+            assert resp.readinto(FakeLargeBuffer()) == 3  # type: ignore[arg-type]
+            mocked.assert_called_once()
+
     def test_io_not_autoclose_bufferedreader(self) -> None:
         fp = BytesIO(b"hello\nworld")
         resp = HTTPResponse(fp, preload_content=False, auto_close=False)
