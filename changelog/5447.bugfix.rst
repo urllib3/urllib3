@@ -1,0 +1,1 @@
+Fixed ``RecentlyUsedContainer`` skipping disposal callbacks that evaluate to false.
