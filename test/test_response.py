@@ -2013,6 +2013,30 @@ class TestResponse:
         assert orig_ex.partial == 0
         assert orig_ex.expected == content_length
 
+    @pytest.mark.parametrize("amt", [None, -1, 10])
+    @pytest.mark.parametrize("enforce_content_length", [True, False])
+    def test_incomplete_read1(
+        self, amt: int | None, enforce_content_length: bool
+    ) -> None:
+        resp = HTTPResponse(
+            BytesIO(b"foo"),
+            headers={"content-length": "5"},
+            preload_content=False,
+            enforce_content_length=enforce_content_length,
+        )
+        assert resp.read1(amt) == b"foo"
+
+        if enforce_content_length:
+            with pytest.raises(ProtocolError) as ctx:
+                resp.read1(amt)
+            orig_ex = ctx.value.args[1]
+            assert isinstance(orig_ex, IncompleteRead)
+            assert orig_ex.partial == 3
+            assert orig_ex.expected == 2
+        else:
+            assert resp.read1(amt) == b""
+        assert resp.closed
+
     def test_incomplete_chunk(self) -> None:
         stream = [b"foooo", b"bbbbaaaaar"]
         fp = MockChunkedIncompleteRead(stream)
