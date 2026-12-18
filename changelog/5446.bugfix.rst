@@ -1,0 +1,1 @@
+Fixed ``HTTPResponse.read1()`` silently returning EOF on a truncated response when called without a size or with a negative size.
