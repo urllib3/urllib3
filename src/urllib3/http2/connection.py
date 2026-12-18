@@ -141,6 +141,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
         self._h2_conn = self._new_h2_conn()
         self._stream_data: dict[Stream | int, HTTP2StreamData] = {}
         self._goaway_received: bool = False
+        self._protocol_error: bool = False
 
     def _new_h2_conn(self) -> _LockedObject[h2.connection.H2Connection]:
         config = h2.config.H2Configuration(client_side=True)
@@ -263,7 +264,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
                 if self.conn.is_closed:  # Defensive:
                     self.conn.connect()
                 self._process_pending_events()
-                if self._goaway_received:
+                if self._goaway_received or self._protocol_error:
                     raise ConnectionError("server does not accept new streams")
                 self.conn.sock.sendall(data_to_send)
 
@@ -329,10 +330,17 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
         ``ConnectionError``.
         """
         while not until():
+            if self._protocol_error:
+                raise ConnectionError("An unrecoverable error has occurred")
             # TODO: Arbitrary read value.
             if received_data := self.conn.sock.recv(65535):
                 with self._h2_conn as h2_conn:
-                    for event in h2_conn.receive_data(received_data):
+                    try:
+                        events = h2_conn.receive_data(received_data)
+                    except h2.exceptions.ProtocolError:
+                        self._protocol_error = True
+                        raise ConnectionError("An unrecoverable error has occurred")
+                    for event in events:
                         if isinstance(event, h2.events.ConnectionTerminated):
                             self._goaway_received = True
                         elif isinstance(event, h2.events.ResponseReceived):
@@ -603,6 +611,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
                 s.stream_id = None
         self._stream_data = {}
         self._goaway_received = False
+        self._protocol_error = False
 
     def close_stream(self, stream: Stream | None = None) -> None:
         if stream is None:

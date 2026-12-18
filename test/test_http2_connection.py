@@ -5,6 +5,7 @@ import typing
 from unittest import mock
 
 import h2.events
+import h2.exceptions
 import pytest
 from h2.errors import ErrorCodes
 
@@ -417,7 +418,11 @@ class TestHTTP2Connection:
             sendall=mock.Mock(return_value=None),
         )
         conn._protocol_helper._h2_conn._obj.send_data = mock.Mock(return_value=None)  # type: ignore[attr-defined]
-        conn._protocol_helper._h2_conn._obj.receive_data = mock.Mock(side_effect=[[h2.events.ConnectionTerminated()]])  # type: ignore[attr-defined]
+        conn._protocol_helper._h2_conn._obj.receive_data = mock.Mock(  # type: ignore[attr-defined]
+            side_effect=[
+                [h2.events.ConnectionTerminated()],
+            ]
+        )
         conn._protocol_helper._h2_conn._obj.local_flow_control_window = mock.Mock(return_value=0)  # type: ignore[attr-defined]
         conn._protocol_helper._h2_conn._obj.get_next_available_stream_id = mock.Mock(return_value=1)  # type: ignore[attr-defined]
 
@@ -432,13 +437,126 @@ class TestHTTP2Connection:
             sendall=mock.Mock(return_value=None),
         )
         conn._protocol_helper._h2_conn._obj.send_data = mock.Mock(return_value=None)  # type: ignore[attr-defined]
-        conn._protocol_helper._h2_conn._obj.receive_data = mock.Mock(side_effect=[[h2.events.StreamReset(stream_id=1, error_code=ErrorCodes.CANCEL)]])  # type: ignore[attr-defined]
+        conn._protocol_helper._h2_conn._obj.receive_data = mock.Mock(  # type: ignore[attr-defined]
+            side_effect=[
+                [h2.events.StreamReset(stream_id=1, error_code=ErrorCodes.CANCEL)],
+            ]
+        )
         conn._protocol_helper._h2_conn._obj.local_flow_control_window = mock.Mock(return_value=0)  # type: ignore[attr-defined]
         conn._protocol_helper._h2_conn._obj.get_next_available_stream_id = mock.Mock(return_value=1)  # type: ignore[attr-defined]
         conn._protocol_helper._process_pending_events = mock.Mock()  # type: ignore[attr-defined]
 
         with pytest.raises(StreamError):
             conn.request("POST", "/", body=b"foo")
+
+    def test_receive_stream_after_goaway(self) -> None:
+        # Note that current versions of the h2 package stop handling streams
+        # after a GOAWAY frame (a ConnectionTerminated event) is received.
+        # This test uses a correct sequence of events, assuming this bug is fixed.
+        # See https://github.com/python-hyper/h2/issues/1181
+        conn = HTTPSConnection("example.com", http1=False, http2=True)
+        conn.sock = mock.MagicMock(
+            sendall=mock.Mock(return_value=None),
+        )
+        conn._protocol_helper._h2_conn._obj.send_data = mock.Mock(return_value=None)  # type: ignore[attr-defined]
+        conn._protocol_helper._h2_conn._obj.receive_data = mock.Mock(  # type: ignore[attr-defined]
+            side_effect=[
+                [
+                    h2.events.ResponseReceived(
+                        stream_id=1, headers=[(b":status", b"200")]
+                    )
+                ],
+                [
+                    h2.events.DataReceived(
+                        stream_id=1, data=b"respon", flow_controlled_length=6
+                    )
+                ],
+                [h2.events.ConnectionTerminated()],
+                [
+                    h2.events.DataReceived(
+                        stream_id=1, data=b"se", flow_controlled_length=2
+                    )
+                ],
+                [h2.events.StreamEnded(stream_id=1)],
+            ]
+        )
+        conn._protocol_helper._h2_conn._obj.local_flow_control_window = mock.Mock(return_value=0)  # type: ignore[attr-defined]
+        conn._protocol_helper._h2_conn._obj.get_next_available_stream_id = mock.Mock(return_value=1)  # type: ignore[attr-defined]
+        conn._protocol_helper._process_pending_events = mock.Mock()  # type: ignore[attr-defined]
+
+        conn.request("POST", "/", body=b"foo")
+        resp = conn.getresponse()
+        assert resp.status == 200
+        assert resp.data == b"response"
+
+    def test_receive_goaway_protocol_error(self) -> None:
+        # Note that current versions of the h2 package stop handling streams
+        # after a GOAWAY frame (a ConnectionTerminated event) is received.
+        # This test models the incorrect behavior, which causes a ProtocolError
+        # exception to be raised immediately after the GOAWAY frame is hanlded.
+        # See https://github.com/python-hyper/h2/issues/1181
+        conn = HTTPSConnection("example.com", http1=False, http2=True)
+        conn.sock = mock.MagicMock(
+            sendall=mock.Mock(return_value=None),
+        )
+        conn._protocol_helper._h2_conn._obj.send_data = mock.Mock(return_value=None)  # type: ignore[attr-defined]
+        conn._protocol_helper._h2_conn._obj.receive_data = mock.Mock(  # type: ignore[attr-defined]
+            side_effect=[
+                [
+                    h2.events.ResponseReceived(
+                        stream_id=1, headers=[(b":status", b"200")]
+                    )
+                ],
+                [
+                    h2.events.ResponseReceived(
+                        stream_id=3, headers=[(b":status", b"204")]
+                    )
+                ],
+                [
+                    h2.events.ResponseReceived(
+                        stream_id=5, headers=[(b":status", b"200")]
+                    )
+                ],
+                [
+                    h2.events.DataReceived(
+                        stream_id=1, data=b"foo", flow_controlled_length=3
+                    )
+                ],
+                [
+                    h2.events.DataReceived(
+                        stream_id=5, data=b"respon", flow_controlled_length=6
+                    )
+                ],
+                [
+                    h2.events.DataReceived(
+                        stream_id=5, data=b"se", flow_controlled_length=2
+                    )
+                ],
+                [h2.events.StreamEnded(stream_id=5)],
+                [h2.events.ConnectionTerminated()],
+                h2.exceptions.ProtocolError(),
+            ]
+        )
+        conn._protocol_helper._h2_conn._obj.local_flow_control_window = mock.Mock(return_value=0)  # type: ignore[attr-defined]
+        conn._protocol_helper._h2_conn._obj.get_next_available_stream_id = mock.Mock(side_effect=[1, 3, 5])  # type: ignore[attr-defined]
+        conn._protocol_helper._process_pending_events = mock.Mock()  # type: ignore[attr-defined]
+
+        stream1 = conn.request("GET", "/first")
+        stream2 = conn.request("GET", "/second")
+        stream3 = conn.request("GET", "/third")
+
+        # this stream should raise when it reaches the protocol error
+        with pytest.raises(ConnectionError):
+            stream1.getresponse()
+
+        # the second stream is also incomplete, so it should raise too
+        with pytest.raises(ConnectionError):
+            stream2.getresponse()
+
+        # the third stream ended before the error, so it should be okay
+        resp = stream3.getresponse()
+        assert resp.status == 200
+        assert resp.data == b"response"
 
     def test_request_socket_close(self) -> None:
         conn = HTTPSConnection("example.com", http1=False, http2=True)
@@ -448,7 +566,11 @@ class TestHTTP2Connection:
             sendall=mock.Mock(return_value=None),
         )
         conn._protocol_helper._h2_conn._obj.send_data = mock.Mock(return_value=None)  # type: ignore[attr-defined]
-        conn._protocol_helper._h2_conn._obj.receive_data = mock.Mock(side_effect=[[h2.events.StreamReset(stream_id=1, error_code=ErrorCodes.CANCEL)]])  # type: ignore[attr-defined]
+        conn._protocol_helper._h2_conn._obj.receive_data = mock.Mock(  # type: ignore[attr-defined]
+            side_effect=[
+                [h2.events.StreamReset(stream_id=1, error_code=ErrorCodes.CANCEL)]
+            ]
+        )
         conn._protocol_helper._h2_conn._obj.local_flow_control_window = mock.Mock(return_value=0)  # type: ignore[attr-defined]
         conn._protocol_helper._h2_conn._obj.get_next_available_stream_id = mock.Mock(return_value=1)  # type: ignore[attr-defined]
 
