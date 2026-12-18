@@ -1282,6 +1282,39 @@ class HTTPResponse(BaseHTTPResponse):
             return self._decoded_buffer.get_all()
         return self._decoded_buffer.get(amt)
 
+    def readinto(self, b: bytearray | memoryview[int]) -> int:
+        self._init_decoder()
+        fp_readinto = getattr(self._fp, "readinto", None)
+        if (
+            self._fp is None
+            or fp_readinto is None
+            or (self.decode_content and self._decoder is not None)
+            or self._has_decoded_content
+            or len(self._decoded_buffer) > 0
+            or (util.IS_PYOPENSSL and len(b) > 2**31 - 1)
+        ):
+            return super().readinto(b)
+
+        self._uncached_read_occurred = True
+        fp_closed = getattr(self._fp, "closed", False)
+
+        with self._error_catcher():
+            bytes_read: int = fp_readinto(b) if not fp_closed else 0
+            if len(b) != 0 and bytes_read == 0:
+                self._fp.close()
+                if (
+                    self.enforce_content_length
+                    and self.length_remaining is not None
+                    and self.length_remaining != 0
+                ):
+                    raise IncompleteRead(self._fp_bytes_read, self.length_remaining)
+
+        if bytes_read:
+            self._fp_bytes_read += bytes_read
+            if self.length_remaining is not None:
+                self.length_remaining -= bytes_read
+        return bytes_read
+
     def stream(
         self, amt: int | None = _READ_CHUNK_SIZE, decode_content: bool | None = None
     ) -> typing.Generator[bytes]:
