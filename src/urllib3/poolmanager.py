@@ -298,7 +298,11 @@ class PoolManager(RequestMethods):
         This will not affect in-flight connections, but they will not be
         re-used after completion.
         """
-        self.pools.clear()
+        with self.pools.lock:
+            pools = self.pools.values()
+            self.pools.clear()
+        for pool in pools:
+            pool.close()
 
     def connection_from_host(
         self,
