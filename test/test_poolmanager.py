@@ -116,6 +116,21 @@ class TestPoolManager:
         conn.close.assert_called_once_with()
         assert pool.pool is None
 
+    def test_manager_clear_tolerates_pool_without_close(self) -> None:
+        class CustomConnectionPool:
+            def __init__(self, host: str, port: int | None = None, **kw: object):
+                pass
+
+        p = PoolManager(5)
+        p.pool_classes_by_scheme = p.pool_classes_by_scheme.copy()
+        p.pool_classes_by_scheme["http"] = CustomConnectionPool  # type: ignore[assignment]
+        p.connection_from_url("http://google.com")
+        assert len(p.pools) == 1
+
+        p.clear()
+
+        assert len(p.pools) == 0
+
     @pytest.mark.parametrize("url", ["http://@", None])
     def test_nohost(self, url: str | None) -> None:
         p = PoolManager(5)
