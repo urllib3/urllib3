@@ -1282,6 +1282,23 @@ class HTTPResponse(BaseHTTPResponse):
             return self._decoded_buffer.get_all()
         return self._decoded_buffer.get(amt)
 
+    def readlines(self, hint: int = -1) -> list[bytes]:
+        # io.IOBase.readlines() iterates via __iter__, whose generator
+        # reads whole chunks from the connection. Stopping early because
+        # of a positive hint would discard the lines already read into
+        # that generator, so read line by line. The unhinted path must
+        # use the same reader: switching to the chunked stream reader
+        # partway through a chunk would misparse the remaining body.
+        lines: list[bytes] = []
+        total = 0
+        while hint <= 0 or total < hint:
+            line = self.readline()
+            if not line:
+                break
+            lines.append(line)
+            total += len(line)
+        return lines
+
     def stream(
         self, amt: int | None = _READ_CHUNK_SIZE, decode_content: bool | None = None
     ) -> typing.Generator[bytes]:
