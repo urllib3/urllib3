@@ -1447,3 +1447,13 @@ class TestUtilWithoutIdna:
         self, url: str, expected_host: str
     ) -> None:
         assert parse_url(url).host == expected_host
+
+
+def test_parse_url_schemeless_auth_roundtrip() -> None:
+    raw = "//javascript:alert(1)@trusted.example.com/api"
+    parsed = parse_url(raw)
+    assert parsed.url == raw
+    reparsed = parse_url(parsed.url)
+    assert reparsed.scheme is None
+    assert reparsed.auth == "javascript:alert(1)"
+    assert reparsed.host == "trusted.example.com"

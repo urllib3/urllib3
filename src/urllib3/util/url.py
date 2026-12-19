@@ -241,6 +241,8 @@ class Url(
         # We use "is not None" we want things to happen with empty strings (or 0 port)
         if scheme is not None:
             url += scheme + "://"
+        elif auth is not None and host is not None:
+            url += "//"
         if auth is not None:
             url += auth + "@"
         if host is not None:
