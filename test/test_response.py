@@ -2296,6 +2296,38 @@ class TestResponse:
 
         assert b"foo\nbar" == data
 
+    def test_readlines_with_hint(self) -> None:
+        body = b"date,amount\n2026-12-18,12\n2026-12-19,33\n"
+        resp = HTTPResponse(BytesIO(body), preload_content=False)
+        assert resp.readlines(1) == [b"date,amount\n"]
+        assert resp.readlines() == [b"2026-12-18,12\n", b"2026-12-19,33\n"]
+
+    def test_readlines_with_hint_across_batches(self) -> None:
+        body = b"a\nbb\nccc\ndddd\n"
+        resp = HTTPResponse(BytesIO(body), preload_content=False)
+        assert resp.readlines(3) == [b"a\n", b"bb\n"]
+        assert resp.readlines(3) == [b"ccc\n"]
+        assert resp.readlines(3) == [b"dddd\n"]
+        assert resp.readlines(3) == []
+
+    def test_readlines_with_hint_chunked(self) -> None:
+        wire = (
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+            b"8\r\na,b\n1,2\n\r\n0\r\n\r\n"
+        )
+        raw = httplib.HTTPResponse(
+            mock.Mock(**{"makefile.return_value": BytesIO(wire)}), method="GET"
+        )
+        raw.begin()
+        resp = HTTPResponse(
+            raw,
+            headers=dict(raw.getheaders()),
+            original_response=raw,
+            preload_content=False,
+        )
+        assert resp.readlines(1) == [b"a,b\n"]
+        assert resp.readlines() == [b"1,2\n"]
+
     def test_non_timeout_ssl_error_on_read(self) -> None:
         mac_error = ssl.SSLError(
             "SSL routines", "ssl3_get_record", "decryption failed or bad record mac"
