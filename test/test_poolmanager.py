@@ -103,6 +103,19 @@ class TestPoolManager:
         p.clear()
         assert len(p.pools) == 0
 
+    def test_manager_clear_closes_pools(self) -> None:
+        p = PoolManager(5)
+        pool = p.connection_from_url("http://google.com")
+        conn = MagicMock()
+        assert pool.pool is not None
+        pool.pool.get_nowait()
+        pool.pool.put_nowait(conn)
+
+        p.clear()
+
+        conn.close.assert_called_once_with()
+        assert pool.pool is None
+
     @pytest.mark.parametrize("url", ["http://@", None])
     def test_nohost(self, url: str | None) -> None:
         p = PoolManager(5)
