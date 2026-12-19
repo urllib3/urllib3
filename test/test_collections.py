@@ -81,6 +81,22 @@ class TestLRUContainer:
 
         assert next(iter(d._container)) is stored_key
 
+    def test_values_returns_snapshot(self) -> None:
+        d: Container[int, str] = Container(5)
+        for i in range(5):
+            d[i] = str(i)
+
+        values = d.values()
+        assert values == ["0", "1", "2", "3", "4"]
+
+        # Mutating the container afterwards does not affect the snapshot,
+        # and mutating the snapshot does not affect the container.
+        d[5] = "5"
+        del d[1]
+        assert values == ["0", "1", "2", "3", "4"]
+        values.clear()
+        assert list(d._container.values()) == ["2", "3", "4", "5"]
+
     def test_delete(self) -> None:
         d: Container[int, bool] = Container(5)
 
