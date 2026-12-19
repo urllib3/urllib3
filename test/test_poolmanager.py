@@ -123,7 +123,7 @@ class TestPoolManager:
 
         p = PoolManager(5)
         p.pool_classes_by_scheme = p.pool_classes_by_scheme.copy()
-        p.pool_classes_by_scheme["http"] = CustomConnectionPool  # type: ignore[assignment]
+        p.pool_classes_by_scheme["http"] = CustomConnectionPool
         p.connection_from_url("http://google.com")
         assert len(p.pools) == 1
 
