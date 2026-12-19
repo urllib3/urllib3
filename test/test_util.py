@@ -1457,3 +1457,8 @@ def test_parse_url_schemeless_auth_roundtrip() -> None:
     assert reparsed.scheme is None
     assert reparsed.auth == "javascript:alert(1)"
     assert reparsed.host == "trusted.example.com"
+    assert (
+        parse_url("//user:pass@example.com:8080/path?q=1").url
+        == "//user:pass@example.com:8080/path?q=1"
+    )
+    assert Url(auth="user:pass").url == "user:pass@"
