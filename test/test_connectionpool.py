@@ -37,6 +37,7 @@ from urllib3.exceptions import (
     UnrewindableBodyError,
 )
 from urllib3.response import HTTPResponse
+from urllib3.util import parse_url
 from urllib3.util.ssl_match_hostname import CertificateError
 from urllib3.util.timeout import _DEFAULT_TIMEOUT, Timeout
 
@@ -845,6 +846,20 @@ class TestConnectionPool:
 
             actual_url = mock_request.call_args[0][2]
             assert actual_url == expected_url
+
+    def test_proxy_absolute_url_preserves_dot_segments(self) -> None:
+        with HTTPConnectionPool(
+            host="localhost",
+            port=80,
+            _proxy=parse_url("http://proxy.example.com:8080"),
+        ) as pool:
+            with patch.object(
+                pool, "_make_request", return_value=HTTPResponse(status=200)
+            ) as mock_request:
+                pool.urlopen("GET", "http://localhost/../something.txt")
+
+            actual_url = mock_request.call_args[0][2]
+            assert actual_url == "http://localhost/../something.txt"
 
     def test_absolute_redirect_request_target_strips_fragment(self) -> None:
         redirect_response = HTTPResponse(
