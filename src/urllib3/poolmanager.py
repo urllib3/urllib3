@@ -301,13 +301,24 @@ class PoolManager(RequestMethods):
         with self.pools.lock:
             pools = self.pools.values()
             self.pools.clear()
+        # Close every pool even if one close() raises, then re-raise the
+        # first error: the pools are already removed from the manager, so
+        # stopping at the first failure would leak the rest.
+        first_error: Exception | None = None
         for pool in pools:
             # Custom pool classes installed via ``pool_classes_by_scheme``
             # are not required to subclass HTTPConnectionPool, so they may
             # not define close().
             close = getattr(pool, "close", None)
-            if close is not None:
+            if close is None:
+                continue
+            try:
                 close()
+            except Exception as e:
+                if first_error is None:
+                    first_error = e
+        if first_error is not None:
+            raise first_error
 
     def connection_from_host(
         self,
