@@ -685,3 +685,18 @@ flag that isn't set by default, and then makes a HTTPS request:
 Note that this is different from passing an ``options`` argument to
 :func:`~urllib3.util.create_urllib3_context` because we don't overwrite
 the default options: we only add a new one.
+
+.. warning::
+
+    urllib3 configures the context you pass in place and does not restore it
+    afterwards. When it connects, it sets ``verify_mode`` from ``cert_reqs``
+    (keeping the context's own value when ``cert_reqs`` isn't given), sets
+    ``check_hostname`` to ``False`` when ``assert_hostname`` or
+    ``assert_fingerprint`` is used, sets the ALPN protocols, and loads any
+    ``ca_certs``, ``ca_cert_dir``, ``ca_cert_data``, ``cert_file`` and
+    ``key_file`` into it.
+
+    If you share one context between pools or requests that use different TLS
+    settings, or reuse it outside of urllib3, a relaxed setting from one use
+    stays in effect for the next. Create a separate context for each
+    configuration instead.

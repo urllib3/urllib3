@@ -1,0 +1,1 @@
+Documented that urllib3 modifies a user-supplied ``ssl_context`` in place.
