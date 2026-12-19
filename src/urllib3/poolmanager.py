@@ -302,7 +302,12 @@ class PoolManager(RequestMethods):
             pools = self.pools.values()
             self.pools.clear()
         for pool in pools:
-            pool.close()
+            # Custom pool classes installed via ``pool_classes_by_scheme``
+            # are not required to subclass HTTPConnectionPool, so they may
+            # not define close().
+            close = getattr(pool, "close", None)
+            if close is not None:
+                close()
 
     def connection_from_host(
         self,
