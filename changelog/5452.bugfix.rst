@@ -1,0 +1,1 @@
+Fixed ``Url.url`` omitting the ``//`` authority prefix when ``scheme`` is ``None`` and ``auth`` is set.
