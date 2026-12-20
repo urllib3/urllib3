@@ -417,6 +417,7 @@ class TestHTTPHeaderDict:
         assert items == expected
         assert expected == items
         assert items != {("Cookie", "foo")}
+        assert items != "not a set"
         assert items | {("X-Other", "1")} == expected | {("X-Other", "1")}
         assert items & {("Cookie", "foo")} == {("Cookie", "foo")}
         assert items - {("Cookie", "foo")} == {("Cookie", "bar")}
