@@ -655,6 +655,8 @@ To enable this simply define environment variable `SSLKEYLOGFILE`:
 Then configure the key logfile in `Wireshark <https://wireshark.org>`_, see
 `Wireshark TLS Decryption <https://wiki.wireshark.org/TLS#TLS_Decryption>`_ for instructions.
 
+.. _ssl-contexts:
+
 Custom SSL Contexts
 -------------------
 
@@ -681,6 +683,48 @@ flag that isn't set by default, and then makes a HTTPS request:
 
     with PoolManager(ssl_context=ctx) as pool:
         pool.request("GET", "https://www.google.com/")
+
+.. warning::
+
+    urllib3 takes the context you pass in as its own and mutates it in place.
+    While a connection is being made it sets
+    :attr:`ssl.SSLContext.verify_mode <python:ssl.SSLContext.verify_mode>` to
+    the ``cert_reqs`` of that connection and, when ``assert_hostname`` or
+    ``assert_fingerprint`` is used, sets
+    :attr:`ssl.SSLContext.check_hostname <python:ssl.SSLContext.check_hostname>`
+    to ``False``. It also calls ``set_alpn_protocols()`` on every connection,
+    and ``load_verify_locations()`` or ``load_cert_chain()`` when CA or client
+    certificate arguments are passed. None of these changes are undone when the
+    request finishes.
+
+    If the same object is reused afterwards, either by a second
+    :class:`~urllib3.PoolManager` created without any relaxation of its own or
+    by code outside of urllib3, it keeps whatever urllib3 last set on it. A
+    context relaxed for one request therefore stays relaxed for every later
+    user of that object. Build a separate context for each purpose instead of
+    sharing one:
+
+    .. code-block:: python
+
+        import ssl
+
+        from urllib3 import PoolManager
+        from urllib3.util import create_urllib3_context
+
+        # One context for requests that must not verify certificates.
+        relaxed = create_urllib3_context()
+        relaxed.check_hostname = False
+        relaxed.verify_mode = ssl.CERT_NONE
+
+        # A different context for everything else.
+        strict = create_urllib3_context()
+        strict.load_default_certs()
+
+        with PoolManager(ssl_context=relaxed) as pool:
+            pool.request("GET", "https://self-signed.example/")
+
+        with PoolManager(ssl_context=strict) as pool:
+            pool.request("GET", "https://www.example.com/")
 
 Note that this is different from passing an ``options`` argument to
 :func:`~urllib3.util.create_urllib3_context` because we don't overwrite

@@ -1,0 +1,3 @@
+Documented that a supplied ``ssl_context`` is modified in place: urllib3 sets
+``verify_mode`` and ``check_hostname`` on it and calls ``set_alpn_protocols()``,
+and none of these are restored afterwards.

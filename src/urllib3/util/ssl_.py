@@ -389,7 +389,8 @@ def ssl_wrap_socket(
         When SNI is supported, the expected hostname of the certificate
     :param ssl_context:
         A pre-made :class:`SSLContext` object. If none is provided, one will
-        be created using :func:`create_urllib3_context`.
+        be created using :func:`create_urllib3_context`. A supplied object is
+        used directly and modified in place, see :ref:`ssl-contexts`.
     :param ciphers:
         A string of ciphers we wish the client to support.
     :param ca_cert_dir:
