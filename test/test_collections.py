@@ -409,6 +409,44 @@ class TestHTTPHeaderDict:
         assert ("Cookie", 1) not in items  # type: ignore[comparison-overlap]
         assert "Cookie" not in items  # type: ignore[comparison-overlap]
 
+    def test_items_set_operations(self, d: HTTPHeaderDict) -> None:
+        items = d.items()
+        expected = {("Cookie", "foo"), ("Cookie", "bar")}
+        assert set(items) == expected
+        assert frozenset(items) == frozenset(expected)
+        assert items == expected
+        assert expected == items
+        assert items != {("Cookie", "foo")}
+        assert items | {("X-Other", "1")} == expected | {("X-Other", "1")}
+        assert items & {("Cookie", "foo")} == {("Cookie", "foo")}
+        assert items - {("Cookie", "foo")} == {("Cookie", "bar")}
+        assert items ^ {("Cookie", "foo")} == {("Cookie", "bar")}
+        assert items <= expected
+        assert items >= {("Cookie", "foo")}
+        assert items < expected | {("X-Other", "1")}
+        assert items > {("Cookie", "foo")}
+        assert not items.isdisjoint({("Cookie", "foo")})
+        assert items.isdisjoint({("X-Other", "1")})
+
+    def test_items_set_operations_with_repeated_header_lines(self) -> None:
+        d = HTTPHeaderDict()
+        d.add("Cookie", "foo")
+        d.add("Cookie", "foo")
+        assert list(d.items()) == [("Cookie", "foo"), ("Cookie", "foo")]
+        assert set(d.items()) == {("Cookie", "foo")}
+        assert d.items() == {("Cookie", "foo")}
+        assert d.items() <= {("Cookie", "foo")}
+
+    def test_items_is_a_live_view(self, d: HTTPHeaderDict) -> None:
+        items = d.items()
+        d.add("X-Other", "1")
+        assert ("X-Other", "1") in items
+        assert set(items) == {
+            ("Cookie", "foo"),
+            ("Cookie", "bar"),
+            ("X-Other", "1"),
+        }
+
     def test_dict_conversion(self, d: HTTPHeaderDict) -> None:
         # Also tested in connectionpool, needs to preserve case
         hdict = {
