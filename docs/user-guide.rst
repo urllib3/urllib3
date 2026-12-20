@@ -133,7 +133,7 @@ attribute of the response. When sending pre-encoded JSON with ``body``, set the
         headers={"Content-Type": "application/json"},
     )
 
-    print(any_jason_library.loads(resp.data)["json"])
+    print(any_json_library.loads(resp.data)["json"])
     # {'attribute': 'value'}
 
 Binary Content
