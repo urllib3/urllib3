@@ -138,9 +138,25 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
             HTTP2ProtocolHelper.version_checked = True
 
         super().__init__(conn)
+
+        # the h2 connection object
         self._h2_conn = self._new_h2_conn()
+
+        # the _receive() method is treated as a critical section; only one thread
+        # can be on it at any given time, with any events and data that are not
+        # of interest to that thread being stored in the _stream_data dictionary
+        self._receive_lock = threading.RLock()
+
+        # the _stream_data dict holds state and data buffers for active streams
         self._stream_data: dict[Stream | int, HTTP2StreamData] = {}
+
+        # keep track of when the server wants to end the connection and sent a GOAWAY frame
         self._goaway_received: bool = False
+
+        # the h2 package currently considers the receipt of a GOAWAY frame an
+        # immediate end (in spite of being a mistake according to the HTTP/2 spec)
+        # and will raise ProtocolError when data received after this is given to
+        # it, so we consider this error as fatal
         self._protocol_error: bool = False
 
     def _new_h2_conn(self) -> _LockedObject[h2.connection.H2Connection]:
@@ -410,21 +426,21 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
 
     def _process_pending_events(self) -> None:
         """Process all pending events in the connection, without blocking."""
-        with self._h2_conn:
+        with self._receive_lock:
             self._receive(lambda: not wait_for_read(self.conn.sock, timeout=0.0))
 
     def _wait_for_response(self, stream: Stream) -> None:
         """Process events until the given stream returned a response."""
         assert stream.stream_id in self._stream_data
         stream_data = self._stream_data[stream.stream_id]
-        with self._h2_conn:
+        with self._receive_lock:
             self._receive(lambda: stream_data.status > 0 or stream_data.is_eof())
 
     def _wait_for_data(self, stream: Stream) -> None:
         """Process events until the given stream has response data available."""
         assert stream.stream_id in self._stream_data
         stream_data = self._stream_data[stream.stream_id]
-        with self._h2_conn:
+        with self._receive_lock:
             self._receive(
                 lambda: len(stream_data.response_buffer) > 0 or stream_data.is_eof()
             )
@@ -434,24 +450,28 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
         greater than zero or the stream was reset by the server."""
         if not stream.stream_id:  # Defensive:
             raise ConnectionError("Must call `request` to create a stream")
-        with self._h2_conn as h2_conn:
-            # here we want to listen to events until one of:
+
+        window_size: int = 0
+
+        def can_write() -> bool:
+            # we will process events until one of:
             # - the flow control window is updated and is greater than 0
             # - the server reset the stream
-            self._receive(
-                lambda: (
-                    h2_conn.local_flow_control_window(stream.stream_id) > 0  # type: ignore[arg-type]
-                    or (
-                        stream.stream_id in self._stream_data
-                        and (
-                            self._stream_data[stream.stream_id].response_eof
-                            or self._stream_data[stream.stream_id].response_reset
-                            or self._stream_data[stream.stream_id].request_reset
-                        )
+            with self._h2_conn as h2_conn:
+                nonlocal window_size
+                window_size = h2_conn.local_flow_control_window(stream.stream_id)  # type: ignore[arg-type]
+                return window_size > 0 or (
+                    stream.stream_id in self._stream_data
+                    and (
+                        self._stream_data[stream.stream_id].response_eof
+                        or self._stream_data[stream.stream_id].response_reset
+                        or self._stream_data[stream.stream_id].request_reset
                     )
                 )
-            )
-            return h2_conn.local_flow_control_window(stream.stream_id)
+
+        with self._receive_lock:
+            self._receive(can_write)
+            return window_size
 
     def getresponse(self, stream: Stream | None = None) -> HTTPResponse:
         if stream is None:  # Defensive:
