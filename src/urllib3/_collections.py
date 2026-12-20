@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import collections.abc
 import typing
 from collections import OrderedDict
 from enum import Enum, auto
@@ -154,7 +155,7 @@ class RecentlyUsedContainer(typing.Generic[_KT, _VT], typing.MutableMapping[_KT,
             return set(self._container.keys())
 
 
-class HTTPHeaderDictItemView(set[tuple[str, str]]):
+class HTTPHeaderDictItemView(collections.abc.Set[tuple[str, str]]):
     """
     HTTPHeaderDict is unusual for a Mapping[str, str] in that it has two modes of
     address.
@@ -200,6 +201,36 @@ class HTTPHeaderDictItemView(set[tuple[str, str]]):
             if isinstance(passed_key, str) and isinstance(passed_val, str):
                 return self._headers._has_value_for_header(passed_key, passed_val)
         return False
+
+    # This view is a collections.abc.Set, like dict.items(), and must not
+    # subclass the builtin set: CPython's set operations (including
+    # set(view) and frozenset(view)) read the underlying set storage
+    # directly instead of iterating, so a set subclass with no stored
+    # elements silently behaves as an empty set. The comparisons below
+    # delegate to a real set because identical header lines can repeat,
+    # which the length checks in collections.abc.Set do not account for.
+    @classmethod
+    def _from_iterable(  # type: ignore[override]
+        cls, it: typing.Iterable[tuple[str, str]]
+    ) -> set[tuple[str, str]]:
+        return set(it)
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, collections.abc.Set):
+            return set(self) == set(other)
+        return False
+
+    def __le__(self, other: collections.abc.Set[tuple[str, str]]) -> bool:
+        return set(self) <= set(other)
+
+    def __lt__(self, other: collections.abc.Set[tuple[str, str]]) -> bool:
+        return set(self) < set(other)
+
+    def __ge__(self, other: collections.abc.Set[tuple[str, str]]) -> bool:
+        return set(self) >= set(other)
+
+    def __gt__(self, other: collections.abc.Set[tuple[str, str]]) -> bool:
+        return set(self) > set(other)
 
 
 class HTTPHeaderDict(typing.MutableMapping[str, str]):
