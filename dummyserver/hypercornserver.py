@@ -60,21 +60,28 @@ class Config(hypercorn.Config):
         port = 0  # Get a random port
         family = socket.AF_INET6 if ":" in host else socket.AF_UNSPEC
 
-        for res in socket.getaddrinfo(
-            host, port, family, socket.SOCK_STREAM, 0, socket.AI_PASSIVE
-        ):
-            af, socktype, proto, canonname, sockadddr = res
+        try:
+            for res in socket.getaddrinfo(
+                host, port, family, socket.SOCK_STREAM, 0, socket.AI_PASSIVE
+            ):
+                af, socktype, proto, canonname, sockadddr = res
 
-            sock = socket.socket(af, socket.SOCK_STREAM, proto)
+                sock = socket.socket(af, socket.SOCK_STREAM, proto)
+                sockets.append(sock)
 
-            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 
-            sock.setblocking(False)
-            sock.bind((host, port))
-            port = sock.getsockname()[1]
-            sock.set_inheritable(True)
-            sockets.append(sock)
+                sock.setblocking(False)
+                sock.bind((host, port))
+                port = sock.getsockname()[1]
+                sock.set_inheritable(True)
+        except BaseException:
+            # The caller retries on EADDRINUSE, so close the sockets created
+            # so far rather than leaving them to the garbage collector.
+            for sock in sockets:
+                sock.close()
+            raise
 
         return sockets
 
@@ -105,6 +112,9 @@ def run_hypercorn_in_thread(
     host: str, certs: dict[str, typing.Any] | None, app: hypercorn.typing.ASGIFramework
 ) -> typing.Iterator[int]:
     config = Config()
+    # Test servers: on shutdown, do not wait for idle keep-alive or tunnel
+    # connections to drain (hypercorn waits up to 3 s by default).
+    config.graceful_timeout = 0
     if certs:
         config.certfile = certs["certfile"]
         config.keyfile = certs["keyfile"]

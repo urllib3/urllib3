@@ -285,6 +285,18 @@ def _encode_invalid_chars(
 
     component = to_str(component)
 
+    # Fast path: an ASCII component that consists only of allowed characters
+    # and contains no '%' needs neither encoding nor percent-normalization.
+    # Components containing '%' always take the general path below because
+    # how '%' is treated depends on whether the whole component is already
+    # percent-encoded.
+    if (
+        "%" not in component
+        and component.isascii()
+        and all(map(allowed_chars.__contains__, component))
+    ):
+        return component
+
     # Normalize existing percent-encoded bytes.
     # Try to see if the component we're encoding is already percent-encoded
     # so we can skip all '%' characters but still encode all others.
@@ -296,21 +308,23 @@ def _encode_invalid_chars(
     is_percent_encoded = percent_encodings == uri_bytes.count(b"%")
     encoded_component = bytearray()
 
-    for i in range(0, len(uri_bytes)):
-        # Will return a single character bytestring
-        byte = uri_bytes[i : i + 1]
-        byte_ord = ord(byte)
-        if (is_percent_encoded and byte == b"%") or (
-            byte_ord < 128 and byte.decode() in allowed_chars
+    # Iterating over bytes yields integers; 0x25 is '%'.
+    for byte_ord in uri_bytes:
+        if (is_percent_encoded and byte_ord == 0x25) or (
+            byte_ord < 128 and chr(byte_ord) in allowed_chars
         ):
-            encoded_component += byte
-            continue
-        encoded_component.extend(b"%" + (hex(byte_ord)[2:].encode().zfill(2).upper()))
+            encoded_component.append(byte_ord)
+        else:
+            encoded_component += b"%%%02X" % byte_ord
 
     return encoded_component.decode()
 
 
 def _remove_path_dot_segments(path: str) -> str:
+    # Fast path: without a '.' or '..' segment there is nothing to remove.
+    if "/." not in path and not path.startswith("."):
+        return path
+
     # See http://tools.ietf.org/html/rfc3986#section-5.2.4 for pseudo-code
     segments = path.split("/")  # Turn the path into a list of segments
     output = []  # Initialize the variable to use to store output
@@ -380,7 +394,15 @@ def _normalize_host(host: str | None, scheme: str | None) -> str | None:
                 else:
                     return host.lower()
             elif not _IPV4_RE.match(host):
+                # Fast path: for an ASCII host without percent-encoding,
+                # IDNA-encoding each label reduces to lower-casing it.
+                if "%" not in host and host.isascii():
+                    return host.lower()
                 if "%" in host:
+                    address, separator, zone = host.partition("%")
+                    if ":" in address and host.isascii() and _IPV6_RE.match(address):
+                        # Native IPv6 zone names may be case-sensitive.
+                        return f"{address.lower()}{separator}{zone}"
                     host = _HOST_PERCENT_RE.sub(_normalize_host_percent_encoding, host)
                 return to_str(
                     b".".join([_idna_encode(label) for label in host.split(".")]),

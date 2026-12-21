@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import pytest
 
+from urllib3.connection import HTTPSConnection
+from urllib3.connectionpool import HTTPConnectionPool
 from urllib3.exceptions import (
     LocationParseError,
     MaxRetryError,
@@ -17,6 +21,42 @@ from .port_helpers import find_unused_port
 
 
 class TestProxyManager:
+    @pytest.mark.parametrize(
+        "proxy_scheme, scheme",
+        [("http", "http"), ("https", "http"), ("https", "https")],
+    )
+    @pytest.mark.parametrize("zone", ["1", "25", "251", "25ethA", "et%61"])
+    @pytest.mark.parametrize("retry_kind", [None, "status", "connection"])
+    def test_scoped_ipv6_request_target_matches_host(
+        self, proxy_scheme: str, scheme: str, zone: str, retry_kind: str | None
+    ) -> None:
+        responses: list[HTTPResponse | Exception] = []
+        if retry_kind == "status":
+            responses.extend([HTTPResponse(status=503), HTTPResponse(status=503)])
+        elif retry_kind == "connection":
+            responses.extend([OSError("connection reset"), OSError("connection reset")])
+        responses.append(HTTPResponse(status=200))
+
+        with ProxyManager(
+            f"{proxy_scheme}://proxy:8080", use_forwarding_for_https=True
+        ) as manager:
+            with patch.object(
+                HTTPConnectionPool,
+                "_make_request",
+                side_effect=responses,
+            ) as request:
+                response = manager.urlopen(
+                    "GET",
+                    f"{scheme}://[FE80::1%25{zone}]:8080/path?x=%23#fragment",
+                    retries=Retry(total=2, status_forcelist=[503]),
+                )
+
+        assert response.status == 200
+        assert request.call_count == len(responses)
+        for call in request.call_args_list:
+            assert call.args[2] == f"{scheme}://[fe80::1%{zone}]:8080/path?x=%23"
+            assert call.kwargs["headers"]["Host"] == f"[fe80::1%{zone}]:8080"
+
     @pytest.mark.parametrize("proxy_scheme", ["http", "https"])
     def test_proxy_headers(self, proxy_scheme: str) -> None:
         url = "http://pypi.org/project/urllib3/"
@@ -80,6 +120,55 @@ class TestProxyManager:
         with ProxyManager("https://proxy:8080", use_forwarding_for_https=True) as p:
             assert p._proxy_requires_url_absolute_form(http_url)
             assert p._proxy_requires_url_absolute_form(https_url)
+
+    @pytest.mark.parametrize("remove_headers", [True, False])
+    def test_pool_redirect_keeps_proxy_headers_out_of_tunnel(
+        self, remove_headers: bool
+    ) -> None:
+        proxy_headers = {
+            "Proxy-Authorization": "Basic proxy-secret",
+            "X-Proxy-Secret": "proxy-secret",
+        }
+        headers = {"X-Application": "keep"}
+        retries = Retry(
+            total=1,
+            remove_headers_on_redirect=(
+                Retry.DEFAULT_REMOVE_HEADERS_ON_REDIRECT if remove_headers else []
+            ),
+        )
+        with ProxyManager("https://proxy:8080", proxy_headers=proxy_headers) as manager:
+            pool = manager.connection_from_url("http://origin:443/start")
+            with (
+                patch.object(HTTPSConnection, "connect"),
+                patch.object(
+                    pool,
+                    "_make_request",
+                    side_effect=[
+                        HTTPResponse(
+                            status=302, headers={"Location": "https://origin:443/end"}
+                        ),
+                        HTTPResponse(status=200),
+                    ],
+                ) as request,
+            ):
+                # Since the mocked request never opens the connection, the pool
+                # sets up a CONNECT tunnel when it follows the HTTPS redirect.
+                response = pool.urlopen(
+                    "GET",
+                    "http://origin:443/start",
+                    headers=headers,
+                    assert_same_host=False,
+                    retries=retries,
+                )
+
+            assert response.status == 200
+            assert request.call_count == 2
+            assert request.call_args_list[0].kwargs["headers"] == {
+                **headers,
+                **proxy_headers,
+            }
+            assert request.call_args_list[1].kwargs["headers"] == headers
+            assert headers == {"X-Application": "keep"}
 
     @pytest.mark.parametrize("proxy_scheme", ["http", "https"])
     def test_absolute_form_request_target_strips_fragment_for_custom_pool(

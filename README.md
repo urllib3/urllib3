@@ -77,18 +77,26 @@ collaborating with other contributors. Drop by and say hello 👋
 
 ## Contributing
 
-urllib3 happily accepts contributions. Please see our
+urllib3 welcomes contributions. Please read our
 [contributing documentation](https://urllib3.readthedocs.io/en/latest/contributing.html)
-for some tips on getting started.
+before starting work.
+
+Check for existing pull requests addressing the same issue, and share feedback
+and suggestions in the existing pull request and issue. Duplicate pull
+requests, including alternative solutions, will be rejected without review
+unless a maintainer has approved opening an alternative pull request in
+advance.
 
 
 ## Security Disclosures
 
-To report a security vulnerability, please use the
-[Tidelift security contact](https://tidelift.com/security).
-Tidelift will coordinate the fix and disclosure with maintainers.
+To report a security vulnerability privately, go to
+[GitHub Security Advisories](https://github.com/urllib3/urllib3/security/advisories)
+and select **Report a vulnerability**.
 
-See the repository [Security Policy](.github/SECURITY.md) for more details.
+See the repository
+[Security Policy](https://urllib3.readthedocs.io/en/latest/security.html)
+for more details.
 
 
 ## Maintainers
@@ -111,14 +119,3 @@ Meet our maintainers since 2008:
 
 If your company benefits from this library, please consider [sponsoring its
 development](https://urllib3.readthedocs.io/en/latest/sponsors.html).
-
-
-## For Enterprise
-
-Professional support for urllib3 is available as part of the [Tidelift
-Subscription][1]. Tidelift gives software development teams a single source for
-purchasing and maintaining their software, with professional grade assurances
-from the experts who know it best, while seamlessly integrating with existing
-tools.
-
-[1]: https://tidelift.com/subscription/pkg/pypi-urllib3?utm_source=pypi-urllib3&utm_medium=referral&utm_campaign=readme

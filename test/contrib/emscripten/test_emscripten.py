@@ -491,7 +491,7 @@ def test_streaming_close(
             conn = HTTPConnection("{testserver_http.http_host}", {testserver_http.http_port})
             conn.request("GET", "{url}",preload_content=False)
             response = conn.getresponse()
-            # check body is a RawIOBase stream and isn't seekable, writeable
+            # check body is a RawIOBase stream and isn't seekable, writable
             body_internal = response._response.body
             assert(isinstance(body_internal,RawIOBase))
             assert(body_internal.writable() is False)
@@ -668,7 +668,7 @@ def test_streaming_not_ready_in_browser(
         result=await urllib3.contrib.emscripten.fetch.wait_for_streaming_ready()
         assert(result is False)
         assert(urllib3.contrib.emscripten.fetch.streaming_ready() is None )
-        """
+        """,
     )
 
 
@@ -722,6 +722,7 @@ def test_open_close(
         conn.request("GET", f"http://{host}:{port}/")
         # we never connect to proxy (or if we do, browser handles it)
         assert conn.has_connected_to_proxy is False
+        assert conn.proxy_is_forwarding is False
         # now connection should be open
         assert conn.is_closed is False
         # and should have a response
