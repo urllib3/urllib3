@@ -660,38 +660,46 @@ class HTTPConnection(_HTTPConnection):
         # TODO should we implement it everywhere?
         _shutdown = getattr(self.sock, "shutdown", None)
 
-        # Get the response from http.client.HTTPConnection
-        httplib_response = super().getresponse()
-
+        # http.client can close this connection itself, which resets
+        # has_connected_to_proxy. The request has been sent by now, so an error
+        # must not look like a failure to connect to the proxy: those are
+        # retried for every method, including POST.
+        has_connected_to_proxy = self._has_connected_to_proxy
         try:
-            assert_header_parsing(httplib_response.msg)
-        except (HeaderParsingError, TypeError) as hpe:
-            log.warning(
-                "Failed to parse headers (url=%s): %s",
-                _url_from_connection(self, resp_options.request_url),
-                hpe,
-                exc_info=True,
+            httplib_response = super().getresponse()
+
+            try:
+                assert_header_parsing(httplib_response.msg)
+            except (HeaderParsingError, TypeError) as hpe:
+                log.warning(
+                    "Failed to parse headers (url=%s): %s",
+                    _url_from_connection(self, resp_options.request_url),
+                    hpe,
+                    exc_info=True,
+                )
+
+            header_items = _normalize_header_values(httplib_response.msg)
+            headers = HTTPHeaderDict(header_items)
+
+            response = HTTPResponse(
+                body=httplib_response,
+                headers=headers,
+                status=httplib_response.status,
+                version=httplib_response.version,
+                version_string=getattr(self, "_http_vsn_str", "HTTP/?"),
+                reason=httplib_response.reason,
+                preload_content=resp_options.preload_content,
+                decode_content=resp_options.decode_content,
+                original_response=httplib_response,
+                enforce_content_length=resp_options.enforce_content_length,
+                request_method=resp_options.request_method,
+                request_url=resp_options.request_url,
+                sock_shutdown=_shutdown,
             )
-
-        header_items = _normalize_header_values(httplib_response.msg)
-        headers = HTTPHeaderDict(header_items)
-
-        response = HTTPResponse(
-            body=httplib_response,
-            headers=headers,
-            status=httplib_response.status,
-            version=httplib_response.version,
-            version_string=getattr(self, "_http_vsn_str", "HTTP/?"),
-            reason=httplib_response.reason,
-            preload_content=resp_options.preload_content,
-            decode_content=resp_options.decode_content,
-            original_response=httplib_response,
-            enforce_content_length=resp_options.enforce_content_length,
-            request_method=resp_options.request_method,
-            request_url=resp_options.request_url,
-            sock_shutdown=_shutdown,
-        )
-        return response
+            return response
+        except BaseException:
+            self._has_connected_to_proxy = has_connected_to_proxy
+            raise
 
 
 class HTTPSConnection(HTTPConnection):
