@@ -3,6 +3,9 @@ from __future__ import annotations
 import socket
 from unittest import mock
 
+import h2.config
+import h2.connection
+import h2.events
 import pytest
 
 from urllib3.connection import _get_default_user_agent
@@ -384,3 +387,26 @@ class TestHTTP2Connection:
         )
 
         close_connection.assert_called_with()
+    def test_send_large_body_splits_data_frames(self) -> None:
+        conn = HTTP2Connection("example.com")
+        sent: list[bytes] = []
+        conn.sock = mock.MagicMock(sendall=mock.Mock(side_effect=sent.append))
+
+        with conn._h2_conn as h2_conn:
+            h2_conn.initiate_connection()
+            if data_to_send := h2_conn.data_to_send():
+                sent.append(data_to_send)
+
+        body = b"x" * 20000
+        conn.putrequest("POST", "/")
+        conn.endheaders(message_body=body)
+        conn.send(body)
+
+        server = h2.connection.H2Connection(
+            config=h2.config.H2Configuration(client_side=False)
+        )
+        events = server.receive_data(b"".join(sent))
+        received = b"".join(
+            event.data for event in events if isinstance(event, h2.events.DataReceived)
+        )
+        assert received == body
