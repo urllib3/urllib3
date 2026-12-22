@@ -30,6 +30,7 @@ from urllib3.response import (  # type: ignore[attr-defined]
     _MAX_CHUNK_LINE_LENGTH,
     BaseHTTPResponse,
     BytesQueueBuffer,
+    DeflateDecoder,
     GzipDecoder,
     HTTPResponse,
     brotli,
@@ -445,6 +446,33 @@ class TestResponse:
         assert r.read(2) == b"oo"
         assert r.read() == b""
         assert r.read() == b""
+
+    def test_deflate_decoder_does_not_buffer_empty_blocks_without_bound(
+        self,
+    ) -> None:
+        # A zlib stream made of empty sync-flush blocks produces no output
+        # until the final block. The decoder must not retain all of it
+        # while deciding between the zlib and raw deflate formats, or a
+        # malicious server can exhaust memory during a bounded read.
+        compress = zlib.compressobj(0, zlib.DEFLATED, zlib.MAX_WBITS)
+        parts = []
+        for _ in range(20000):
+            parts.append(compress.compress(b""))
+            parts.append(compress.flush(zlib.Z_SYNC_FLUSH))
+        parts.append(compress.compress(b"hello"))
+        parts.append(compress.flush())
+        data = b"".join(parts)
+        assert len(data) > DeflateDecoder._MAX_FIRST_TRY_BUFFER
+
+        decoder = DeflateDecoder()
+        output = b""
+        for i in range(0, len(data), 1024):
+            output += decoder.decompress(data[i : i + 1024], max_length=1024)
+            assert (
+                len(decoder._first_try_data)
+                <= DeflateDecoder._MAX_FIRST_TRY_BUFFER + 1024
+            )
+        assert output == b"hello"
 
     @pytest.mark.parametrize("content_encoding", ["gzip", "x-gzip"])
     def test_chunked_decoding_gzip(self, content_encoding: str) -> None:
