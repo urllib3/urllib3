@@ -175,6 +175,7 @@ class HTTP2Connection(HTTPSConnection):
         """
         if self._h2_stream is None:
             raise ConnectionError("Must call `putrequest` first.")
+        stream_id = self._h2_stream
 
         with self._h2_conn as conn:
             if data_to_send := conn.data_to_send():
@@ -182,7 +183,7 @@ class HTTP2Connection(HTTPSConnection):
 
             def send_data(data: bytes, end_stream: bool = False) -> None:
                 if not data:
-                    conn.send_data(self._h2_stream, data, end_stream=end_stream)
+                    conn.send_data(stream_id, data, end_stream=end_stream)
                     if data_to_send := conn.data_to_send():
                         self.sock.sendall(data_to_send)
                     return
@@ -190,7 +191,7 @@ class HTTP2Connection(HTTPSConnection):
                 for offset in range(0, len(data), max_frame_size):
                     chunk = data[offset : offset + max_frame_size]
                     conn.send_data(
-                        self._h2_stream,
+                        stream_id,
                         chunk,
                         end_stream=end_stream and offset + max_frame_size >= len(data),
                     )
@@ -205,7 +206,7 @@ class HTTP2Connection(HTTPSConnection):
                     if isinstance(chunk, str):
                         chunk = chunk.encode()
                     send_data(chunk)
-                conn.end_stream(self._h2_stream)
+                conn.end_stream(stream_id)
                 return
 
             if isinstance(data, str):  # str -> bytes
@@ -216,10 +217,10 @@ class HTTP2Connection(HTTPSConnection):
                     send_data(data, end_stream=True)
                 else:
                     for chunk in data:
-                        conn.send_data(self._h2_stream, chunk, end_stream=False)
+                        conn.send_data(stream_id, chunk, end_stream=False)
                         if data_to_send := conn.data_to_send():
                             self.sock.sendall(data_to_send)
-                    conn.end_stream(self._h2_stream)
+                    conn.end_stream(stream_id)
             except TypeError:
                 raise TypeError(
                     "`data` should be str, bytes, iterable, or file. got %r"
