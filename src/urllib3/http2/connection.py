@@ -196,6 +196,12 @@ class HTTP2Connection(HTTPSConnection):
             if isinstance(data, str):  # str -> bytes
                 data = data.encode()
 
+            if not isinstance(data, bytes):
+                try:
+                    data = memoryview(data).tobytes()
+                except TypeError:
+                    pass
+
             try:
                 if isinstance(data, bytes):
                     conn.send_data(self._h2_stream, data, end_stream=True)
@@ -203,6 +209,8 @@ class HTTP2Connection(HTTPSConnection):
                         self.sock.sendall(data_to_send)
                 else:
                     for chunk in data:
+                        if isinstance(chunk, str):
+                            chunk = chunk.encode()
                         conn.send_data(self._h2_stream, chunk, end_stream=False)
                         if data_to_send := conn.data_to_send():
                             self.sock.sendall(data_to_send)
