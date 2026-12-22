@@ -1,0 +1,1 @@
+Normalized the ``scheme`` argument in ``ProxyManager.connection_from_host()`` so uppercase HTTPS schemes route through the target host's HTTPS connection pool.
