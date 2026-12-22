@@ -1,0 +1,4 @@
+Fixed ``request_encode_url()`` corrupting URLs that already contained a query
+string or fragment when ``fields`` were passed: the fields are now merged into
+the existing query (``?q=python&page=2`` instead of ``?q=python?page=2``) and
+placed before any fragment instead of inside it.
