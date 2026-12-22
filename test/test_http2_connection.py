@@ -387,6 +387,7 @@ class TestHTTP2Connection:
         )
 
         close_connection.assert_called_with()
+
     def test_send_large_body_splits_data_frames(self) -> None:
         conn = HTTP2Connection("example.com")
         sent: list[bytes] = []
