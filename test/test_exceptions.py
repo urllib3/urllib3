@@ -73,6 +73,7 @@ class TestPickle:
         result = pickle.loads(pickle.dumps(exception))
         assert isinstance(result, HeaderParsingError)
         assert len(result.defects) == 1
+        assert isinstance(result.defects[0], MessageDefect)
         assert result.unparsed_data == "unparsed_data"
         assert str(result) == str(exception)
 
