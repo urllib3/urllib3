@@ -702,10 +702,12 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
             # URLs starting with / are inherently schemeless.
             url = to_str(_encode_target(url))
             destination_scheme = None
+            is_path = True
         else:
             parsed_url = parse_url(url)
             destination_scheme = parsed_url.scheme
             url = to_str(parsed_url._replace(fragment=None).url)
+            is_path = False
 
         if headers is None:
             headers = self.headers
@@ -717,7 +719,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
             release_conn = preload_content
 
         # Check host
-        if assert_same_host and not self.is_same_host(url):
+        if not is_path and assert_same_host and not self.is_same_host(url):
             raise HostChangedError(self, url, retries)
 
         conn = None
@@ -1191,7 +1193,7 @@ def _is_same_host(
     ``scheme``, ``host`` and ``port``. ``host`` is expected to be
     normalized with :func:`_normalize_host` already.
     """
-    if url.startswith("/"):
+    if url.startswith("/") and not url.startswith("//"):
         return True
 
     # TODO: Add optional support for socket.gethostbyname checking.
