@@ -2275,6 +2275,25 @@ class TestResponse:
 
         assert actual_stream == expected_stream
 
+    def test__iter__obeys_decode_content_false(self) -> None:
+        body = b"foo\nbar\n"
+        compressed = gzip.compress(body)
+        resp = HTTPResponse(
+            BytesIO(compressed),
+            headers={"content-encoding": "gzip"},
+            preload_content=False,
+            decode_content=False,
+        )
+        assert b"".join(resp) == compressed
+
+        resp = HTTPResponse(
+            BytesIO(compressed),
+            headers={"content-encoding": "gzip"},
+            preload_content=False,
+            decode_content=False,
+        )
+        assert b"".join(resp.readlines()) == compressed
+
     def test__iter__decode_content(self) -> None:
         def stream() -> typing.Generator[bytes]:
             # Set up a generator to chunk the gzipped body

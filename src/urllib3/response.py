@@ -1538,7 +1538,7 @@ class HTTPResponse(BaseHTTPResponse):
 
     def __iter__(self) -> typing.Iterator[bytes]:
         buffer: list[bytes] = []
-        for chunk in self.stream(decode_content=True):
+        for chunk in self.stream(decode_content=self.decode_content):
             if b"\n" in chunk:
                 chunks = chunk.split(b"\n")
                 yield b"".join(buffer) + chunks[0] + b"\n"
