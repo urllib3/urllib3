@@ -1,0 +1,1 @@
+Fixed ``HTTPConnectionPool._is_same_host()`` to treat scheme-relative URLs starting with ``//`` as authority references rather than same-host paths, while continuing to bypass URL parsing for direct path requests.
