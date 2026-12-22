@@ -177,7 +177,16 @@ class RequestMethods:
         extra_kw.update(urlopen_kw)
 
         if fields:
-            url += "?" + urlencode(fields)
+            encoded_fields = urlencode(fields)
+            url, fragment_separator, fragment = url.partition("#")
+            if "?" not in url:
+                url += "?" + encoded_fields
+            elif url.endswith(("?", "&")):
+                url += encoded_fields
+            else:
+                url += "&" + encoded_fields
+            if fragment_separator:
+                url += fragment_separator + fragment
 
         return self.urlopen(method, url, **extra_kw)
 
