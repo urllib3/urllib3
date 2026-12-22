@@ -1,0 +1,1 @@
+Fixed HTTP/2 requests with iterable or file-like bodies not sending the final ``END_STREAM`` frame.
