@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import socket
+import typing
 from unittest import mock
 
 import pytest
