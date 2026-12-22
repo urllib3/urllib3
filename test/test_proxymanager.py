@@ -217,6 +217,15 @@ class TestProxyManager:
             with pytest.raises(LocationParseError):
                 p.connection_from_host(host, scheme="https")
 
+    @pytest.mark.parametrize("scheme", ["HTTPS", "Https"])
+    def test_connection_from_host_uppercase_https_scheme(self, scheme: str) -> None:
+        with ProxyManager("http://proxy.example:3128") as p:
+            pool = p.connection_from_host("target.example", 443, scheme=scheme)
+            assert pool.scheme == "https"
+            assert pool.host == "target.example"
+            assert pool.port == 443
+            assert pool is p.connection_from_host("target.example", 443, scheme="https")
+
     def test_proxy_connect_retry(self) -> None:
         retry = Retry(total=None, connect=False)
         port = find_unused_port()
