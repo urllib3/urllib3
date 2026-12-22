@@ -861,6 +861,20 @@ class TestConnectionPool:
             actual_url = mock_request.call_args[0][2]
             assert actual_url == "http://localhost/../something.txt"
 
+    def test_proxy_absolute_url_encodes_verbatim_path(self) -> None:
+        with HTTPConnectionPool(
+            host="localhost",
+            port=80,
+            _proxy=parse_url("http://proxy.example.com:8080"),
+        ) as pool:
+            with patch.object(
+                pool, "_make_request", return_value=HTTPResponse(status=200)
+            ) as mock_request:
+                pool.urlopen("GET", "http://localhost/a b/caf\u00e9/../x")
+
+            actual_url = mock_request.call_args[0][2]
+            assert actual_url == "http://localhost/a%20b/caf%C3%A9/../x"
+
     def test_absolute_redirect_request_target_strips_fragment(self) -> None:
         redirect_response = HTTPResponse(
             status=302,

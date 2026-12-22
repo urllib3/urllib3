@@ -46,7 +46,7 @@ from .util.request import _TYPE_BODY_POSITION, set_file_position
 from .util.retry import Retry
 from .util.ssl_match_hostname import CertificateError
 from .util.timeout import _DEFAULT_TIMEOUT, _TYPE_DEFAULT, Timeout
-from .util.url import _URI_RE, Url, _encode_target
+from .util.url import _PATH_CHARS, _URI_RE, Url, _encode_invalid_chars, _encode_target
 from .util.url import _normalize_host as normalize_host
 from .util.url import parse_url
 from .util.util import to_str
@@ -709,10 +709,13 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
                 # Keep the caller's path verbatim: parse_url() removes dot
                 # segments from it, which silently changes the request target
                 # sent through a proxy. Scheme, host, port and query are still
-                # the normalized values from parse_url().
+                # the normalized values from parse_url(), and the raw path is
+                # re-encoded the same way parse_url() encodes it.
                 match = _URI_RE.match(url)
                 if match is not None:
-                    parsed_url = parsed_url._replace(path=match.group(3))
+                    parsed_url = parsed_url._replace(
+                        path=_encode_invalid_chars(match.group(3), _PATH_CHARS)
+                    )
             url = to_str(parsed_url._replace(fragment=None).url)
 
         if headers is None:
