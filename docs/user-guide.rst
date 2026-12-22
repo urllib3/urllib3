@@ -264,6 +264,50 @@ Cookies provided by the server are stored in the ``Set-Cookie`` header:
     print(resp.headers["Set-Cookie"])
     # session=f3efe9db; Path=/
 
+urllib3 does not store cookies automatically. For a persistent cookie store,
+use the standard library's :mod:`http.cookiejar` and pass the ``Cookie``
+header explicitly. The small adapters below let ``CookieJar`` read
+``Set-Cookie`` headers from an ``HTTPResponse`` and build the request header:
+
+.. code-block:: python
+
+    import http.cookiejar
+    import urllib.request
+
+    import urllib3
+
+    class _CookieResponse:
+        def __init__(self, response):
+            self._headers = response.headers
+
+        def info(self):
+            return self._headers
+
+    def extract_cookies(jar, response, url):
+        jar.extract_cookies(_CookieResponse(response), urllib.request.Request(url))
+
+    def cookie_header(jar, url):
+        request = urllib.request.Request(url)
+        jar.add_cookie_header(request)
+        return request.get_header("Cookie")
+
+    jar = http.cookiejar.CookieJar()
+
+    resp = urllib3.request(
+        "GET",
+        "https://httpbin.org/cookies/set/session/f3efe9db",
+        redirect=False,
+    )
+    extract_cookies(jar, resp, "https://httpbin.org/")
+
+    resp = urllib3.request(
+        "GET",
+        "https://httpbin.org/cookies",
+        headers={"Cookie": cookie_header(jar, "https://httpbin.org/cookies")},
+    )
+    print(resp.json())
+    # {"cookies": {"session": "f3efe9db"}}
+
 Query Parameters
 ~~~~~~~~~~~~~~~~
 

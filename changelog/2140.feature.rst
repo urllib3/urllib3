@@ -1,0 +1,1 @@
+Documented how to persist cookies with the standard library ``http.cookiejar``.
