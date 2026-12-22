@@ -1,0 +1,1 @@
+Fixed ``HTTPResponse`` iteration and ``readlines()`` ignoring ``decode_content=False``.
