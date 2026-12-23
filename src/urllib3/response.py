@@ -1536,6 +1536,25 @@ class HTTPResponse(BaseHTTPResponse):
     def url(self, url: str | None) -> None:
         self._request_url = url
 
+    def readlines(self, hint: int = -1) -> list[bytes]:
+        if hint is None or hint < 0:
+            hint = None
+        iterator = getattr(self, "_readlines_iter", None)
+        if iterator is None:
+            iterator = self.__iter__()
+            self._readlines_iter = iterator
+        lines: list[bytes] = []
+        total = 0
+        while hint is None or total < hint:
+            try:
+                line = next(iterator)
+            except StopIteration:
+                self._readlines_iter = None
+                break
+            lines.append(line)
+            total += len(line)
+        return lines
+
     def __iter__(self) -> typing.Iterator[bytes]:
         buffer: list[bytes] = []
         for chunk in self.stream(decode_content=True):

@@ -2476,3 +2476,12 @@ class MockSock:
     @classmethod
     def makefile(cls, *args: typing.Any, **kwargs: typing.Any) -> None:
         return
+
+
+def test_readlines_preserves_unread_lines_between_hinted_batches():
+    body = b"date,amount\n2026-12-18,12\n2026-12-19,33\n"
+    response = HTTPResponse(BytesIO(body), preload_content=False)
+    header = response.readlines(1)
+    rows = response.readlines()
+    assert header == [b"date,amount\n"]
+    assert rows == [b"2026-12-18,12\n", b"2026-12-19,33\n"]
