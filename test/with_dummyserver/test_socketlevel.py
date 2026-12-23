@@ -1687,7 +1687,7 @@ class TestProxyManager(SocketDummyServerTestCase):
             while not done.is_set():
                 try:
                     sock = listener.accept()[0]
-                except socket.timeout:
+                except TimeoutError:
                     continue
                 received.append(consume_socket(sock))
                 sock.sendall(response)
