@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import csv
 import gzip
 import http.client as httplib
 import socket
@@ -1416,6 +1417,27 @@ class TestResponse:
         assert resp.closed
         with pytest.raises(ValueError, match="I/O operation on closed file.?"):
             next(reader)
+
+    def test_io_textiowrapper_csv_multiline_field(self) -> None:
+        body = (
+            b"order_id,shipping_note\r\n"
+            b'1,"Leave at the door.\r\nCall when delivered."\r\n'
+            b"2,Front desk\r\n"
+        )
+        resp = HTTPResponse(BytesIO(body), preload_content=False)
+        resp.auto_close = False
+
+        with TextIOWrapper(  # type: ignore[type-var]
+            resp, encoding="utf-8", newline=""
+        ) as csv_file:
+            rows = list(csv.DictReader(csv_file))
+
+        assert len(rows) == 2
+        assert rows[0] == {
+            "order_id": "1",
+            "shipping_note": "Leave at the door.\r\nCall when delivered.",
+        }
+        assert rows[1] == {"order_id": "2", "shipping_note": "Front desk"}
 
     @pytest.mark.parametrize("amt", [None, 1, -1])
     @pytest.mark.parametrize(

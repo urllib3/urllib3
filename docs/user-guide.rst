@@ -158,26 +158,24 @@ Using io Wrappers with Response Content
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Sometimes you want to use :class:`io.TextIOWrapper` or similar objects like a CSV reader
-directly with :class:`~response.HTTPResponse` data. Making these two interfaces play nice
-together requires using the :attr:`~response.HTTPResponse.auto_close` attribute by setting it
-to ``False``. By default HTTP responses are closed after reading all bytes, this disables that behavior:
+directly with :class:`~response.HTTPResponse` data. Set
+:attr:`~response.HTTPResponse.auto_close` to ``False`` so the response remains open
+while the wrapper reads it. For CSV files, pass ``newline=""`` to the wrapper so
+newlines inside quoted fields are handled correctly. Closing the wrapper also closes
+the response:
 
 .. code-block:: python
 
+    import csv
     import io
     import urllib3
 
-    resp = urllib3.request("GET", "https://example.com", preload_content=False)
+    resp = urllib3.request("GET", "https://example.com/orders.csv", preload_content=False)
     resp.auto_close = False
 
-    for line in io.TextIOWrapper(resp):
-        print(line)
-    # <!doctype html>
-    # <html>
-    # <head>
-    # ....
-    # </body>
-    # </html>
+    with io.TextIOWrapper(resp, encoding="utf-8", newline="") as csv_file:
+        for row in csv.DictReader(csv_file):
+            print(row["order_id"], row["shipping_note"])
 
 .. _request_data:
 
