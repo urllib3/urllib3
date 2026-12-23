@@ -53,14 +53,8 @@ from pyodide.ffi import (  # type: ignore[import-not-found]
 if TYPE_CHECKING:
     from typing_extensions import Buffer
 
-from .request import EmscriptenRequest
+from .request import EmscriptenRequest, filter_headers
 from .response import EmscriptenResponse
-
-"""
-There are some headers that trigger unintended CORS preflight requests.
-See also https://github.com/koenvo/pyodide-http/issues/22
-"""
-HEADERS_TO_IGNORE = ("user-agent",)
 
 SUCCESS_HEADER = -1
 SUCCESS_EOF = -2
@@ -227,9 +221,7 @@ class _StreamingFetcher:
         self.js_worker_ready_promise = js.globalThis.Promise.new(promise_resolver)
 
     def send(self, request: EmscriptenRequest) -> EmscriptenResponse:
-        headers = {
-            k: v for k, v in request.headers.items() if k not in HEADERS_TO_IGNORE
-        }
+        headers = filter_headers(request.headers)
 
         body = request.body
         fetch_data = {"headers": headers, "body": to_js(body), "method": request.method}
@@ -520,9 +512,8 @@ def send_request(request: EmscriptenRequest) -> EmscriptenResponse:
                 _show_timeout_warning()
 
         js_xhr.open(request.method, request.url, False)
-        for name, value in request.headers.items():
-            if name.lower() not in HEADERS_TO_IGNORE:
-                js_xhr.setRequestHeader(name, value)
+        for name, value in filter_headers(request.headers).items():
+            js_xhr.setRequestHeader(name, value)
 
         js_xhr.send(to_js(request.body))
 
@@ -563,7 +554,7 @@ def send_jspi_request(
     """
     timeout = request.timeout
     js_abort_controller = js.AbortController.new()
-    headers = {k: v for k, v in request.headers.items() if k not in HEADERS_TO_IGNORE}
+    headers = filter_headers(request.headers)
     req_body = request.body
     fetch_data = {
         "headers": headers,
