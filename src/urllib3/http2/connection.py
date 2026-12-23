@@ -29,7 +29,6 @@ from ..exceptions import ConnectionError, IncompleteRead, StreamError
 from ..response import _READ_CHUNK_SIZE, BytesQueueBuffer, HTTPResponse
 from ..util import SKIP_HEADER, SKIPPABLE_HEADERS
 from ..util.util import to_str
-from ..util.wait import wait_for_read
 
 orig_HTTPSConnection = HTTPSConnection
 
@@ -279,7 +278,6 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
             if data_to_send := h2_conn.data_to_send():
                 if self.conn.is_closed:  # Defensive:
                     self.conn.connect()
-                self._process_pending_events()
                 if self._goaway_received or self._protocol_error:
                     raise ConnectionError("server does not accept new streams")
                 self.conn.sock.sendall(data_to_send)
@@ -423,11 +421,6 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
                         self.conn.sock.sendall(data_to_send)
             else:
                 raise ConnectionError("The connection was closed")
-
-    def _process_pending_events(self) -> None:
-        """Process all pending events in the connection, without blocking."""
-        with self._receive_lock:
-            self._receive(lambda: not wait_for_read(self.conn.sock, timeout=0.0))
 
     def _wait_for_response(self, stream: Stream) -> None:
         """Process events until the given stream returned a response."""

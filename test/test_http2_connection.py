@@ -414,22 +414,14 @@ class TestHTTP2Connection:
     def test_request_after_goaway(self) -> None:
         conn = HTTPSConnection("example.com", http1=False, http2=True)
         conn.sock = mock.MagicMock(
-            fileno=mock.Mock(return_value=123),
             sendall=mock.Mock(return_value=None),
         )
         conn._protocol_helper._h2_conn._obj.send_data = mock.Mock(return_value=None)  # type: ignore[attr-defined]
-        conn._protocol_helper._h2_conn._obj.receive_data = mock.Mock(  # type: ignore[attr-defined]
-            side_effect=[
-                [h2.events.ConnectionTerminated()],
-            ]
-        )
-        conn._protocol_helper._h2_conn._obj.local_flow_control_window = mock.Mock(return_value=0)  # type: ignore[attr-defined]
-        conn._protocol_helper._h2_conn._obj.get_next_available_stream_id = mock.Mock(return_value=1)  # type: ignore[attr-defined]
+        conn._protocol_helper._h2_conn._obj.receive_data = mock.Mock()  # type: ignore[attr-defined]
+        conn._protocol_helper._goaway_received = True
 
-        with mock.patch("urllib3.http2.connection.wait_for_read") as mock_wait:
-            mock_wait.side_effect = [True, False]
-            with pytest.raises(ConnectionError):
-                conn.request("POST", "/", body=b"foo")
+        with pytest.raises(ConnectionError):
+            conn.request("POST", "/", body=b"foo")
 
     def test_request_reset(self) -> None:
         conn = HTTPSConnection("example.com", http1=False, http2=True)
@@ -574,10 +566,8 @@ class TestHTTP2Connection:
         conn._protocol_helper._h2_conn._obj.local_flow_control_window = mock.Mock(return_value=0)  # type: ignore[attr-defined]
         conn._protocol_helper._h2_conn._obj.get_next_available_stream_id = mock.Mock(return_value=1)  # type: ignore[attr-defined]
 
-        with mock.patch("urllib3.http2.connection.wait_for_read") as mock_wait:
-            mock_wait.return_value = True
-            with pytest.raises(ConnectionError, match="The connection was closed"):
-                conn.request("POST", "/", body=b"foo")
+        with pytest.raises(ConnectionError, match="The connection was closed"):
+            conn.request("POST", "/", body=b"foo")
 
     def test_close(self) -> None:
         conn = HTTPSConnection("example.com", http1=False, http2=True)
