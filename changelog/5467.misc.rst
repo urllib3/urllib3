@@ -1,0 +1,1 @@
+Added a CSV example to the user guide showing how to read streamed responses with embedded newlines.
