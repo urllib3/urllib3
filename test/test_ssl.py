@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pathlib
 import ssl
 import sys
 import typing
@@ -125,7 +126,7 @@ class TestSSL:
         context.load_default_certs.assert_called_with()
 
     def test_wrap_socket_encrypted_cert_file_requires_password(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
     ) -> None:
         combined = tmp_path / "combined.pem"
         combined.write_bytes(b"Proc-Type: 4,ENCRYPTED\n")
