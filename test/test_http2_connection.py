@@ -136,6 +136,22 @@ class TestHTTP2Connection:
         conn.sock.sendall.assert_called_with(b"bar")
         conn._h2_conn._obj.send_data.assert_called_with(1, b"foo", end_stream=True)
 
+    def test_send_empty_bytes(self) -> None:
+        conn = HTTP2Connection("example.com")
+        conn.sock = mock.MagicMock(
+            sendall=mock.Mock(return_value=None),
+        )
+        conn._h2_conn._obj.data_to_send = mock.Mock(return_value=b"bar")  # type: ignore[method-assign]
+        conn._h2_conn._obj.send_data = mock.Mock(return_value=None)  # type: ignore[method-assign]
+        conn._h2_conn._obj.get_next_available_stream_id = mock.Mock(return_value=1)  # type: ignore[method-assign]
+
+        conn.putrequest("GET", "/")
+        conn.endheaders()
+        conn.send(b"")
+
+        conn._h2_conn._obj.send_data.assert_called_with(1, b"", end_stream=True)
+        conn.sock.sendall.assert_called_with(b"bar")
+
     def test_send_str(self) -> None:
         conn = HTTP2Connection("example.com")
         conn.sock = mock.MagicMock(
