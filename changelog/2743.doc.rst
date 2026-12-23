@@ -1,0 +1,2 @@
+Documented how to send authentication headers with ``make_headers()`` and
+custom ``Authorization`` headers.
