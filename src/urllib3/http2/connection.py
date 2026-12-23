@@ -211,7 +211,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
         self._stream_data[stream].url = url or "/"
         self.conn._validate_path(url)  # type: ignore[attr-defined]
 
-        port = self.conn.port if self.conn.port is not None else 443
+        port = self.conn.port if self.conn.port is not None else self.conn.default_port
         if ":" in self.conn.host:
             authority = f"[{self.conn.host}]:{port}"
         else:
