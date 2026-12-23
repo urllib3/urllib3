@@ -217,7 +217,12 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
         else:
             authority = f"{self.conn.host}:{port}"
 
-        self._stream_data[stream].headers.append((b":scheme", b"https"))
+        self._stream_data[stream].headers.append(
+            (
+                b":scheme",
+                b"https" if isinstance(self.conn, HTTPSConnection) else b"http",
+            )
+        )
         self._stream_data[stream].headers.append((b":method", method.encode()))
         self._stream_data[stream].headers.append((b":authority", authority.encode()))
         self._stream_data[stream].headers.append((b":path", url.encode()))

@@ -311,19 +311,34 @@ class TestHTTP2Connection:
         with pytest.raises(TypeError):
             conn.send(1, stream=stream)
 
-    def test_request_GET(self) -> None:
-        conn = HTTPSConnection("example.com", http1=False, http2=True)
+    @pytest.mark.parametrize(
+        "conn_cls,scheme,port",
+        [
+            [HTTPSConnection, b"https", 443],
+            [HTTPConnection, b"http", 80],
+        ],
+    )
+    def test_request_GET(
+        self, conn_cls: type[HTTPConnection], scheme: bytes, port: int
+    ) -> None:
+        conn = conn_cls("example.com", http1=False, http2=True)
         conn.sock = mock.MagicMock(
             sendall=mock.Mock(return_value=None),
         )
         sendall = conn.sock.sendall
-        data_to_send = conn._protocol_helper._h2_conn._obj.data_to_send = mock.Mock(return_value=b"foo")  # type: ignore[attr-defined]
-        send_headers = conn._protocol_helper._h2_conn._obj.send_headers = mock.Mock(return_value=None)  # type: ignore[attr-defined]
-        conn._protocol_helper._h2_conn._obj.send_data = mock.Mock(return_value=None)  # type: ignore[attr-defined]
-        conn._protocol_helper._h2_conn._obj.get_next_available_stream_id = mock.Mock(return_value=1)  # type: ignore[attr-defined]
-        conn._protocol_helper._process_pending_events = mock.Mock()  # type: ignore[attr-defined]
-        close_connection = conn._protocol_helper._h2_conn._obj.close_connection = mock.Mock(  # type: ignore[attr-defined]
+        data_to_send = conn._protocol_helper._h2_conn._obj.data_to_send = mock.Mock(  # type: ignore[attr-defined]
+            return_value=b"foo"
+        )
+        send_headers = conn._protocol_helper._h2_conn._obj.send_headers = mock.Mock(  # type: ignore[attr-defined]
             return_value=None
+        )
+        conn._protocol_helper._h2_conn._obj.send_data = mock.Mock(return_value=None)  # type: ignore[attr-defined]
+        conn._protocol_helper._h2_conn._obj.get_next_available_stream_id = mock.Mock(  # type: ignore[attr-defined]
+            return_value=1
+        )
+        conn._protocol_helper._process_pending_events = mock.Mock()  # type: ignore[attr-defined]
+        close_connection = conn._protocol_helper._h2_conn._obj.close_connection = (  # type: ignore[attr-defined]
+            mock.Mock(return_value=None)
         )
 
         conn.request("GET", "/")
@@ -334,9 +349,9 @@ class TestHTTP2Connection:
         send_headers.assert_called_with(
             stream_id=1,
             headers=[
-                (b":scheme", b"https"),
+                (b":scheme", scheme),
                 (b":method", b"GET"),
-                (b":authority", b"example.com:443"),
+                (b":authority", f"example.com:{port}".encode()),
                 (b":path", b"/"),
                 (b"user-agent", _get_default_user_agent().encode()),
             ],
@@ -418,7 +433,7 @@ class TestHTTP2Connection:
         )
         conn._protocol_helper._h2_conn._obj.send_data = mock.Mock(return_value=None)  # type: ignore[attr-defined]
         conn._protocol_helper._h2_conn._obj.receive_data = mock.Mock()  # type: ignore[attr-defined]
-        conn._protocol_helper._goaway_received = True
+        conn._protocol_helper._goaway_received = True  # type: ignore[attr-defined]
 
         with pytest.raises(ConnectionError):
             conn.request("POST", "/", body=b"foo")
