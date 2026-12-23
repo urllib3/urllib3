@@ -423,10 +423,12 @@ def ssl_wrap_socket(
     # Attempt to detect if we get the goofy behavior of the
     # keyfile being encrypted and OpenSSL asking for the
     # passphrase via the terminal and instead error out.
+    cert_key_file = keyfile or certfile
     if (
-        (keyfile or certfile)
+        cert_key_file
         and key_password is None
-        and _is_key_file_encrypted(keyfile or certfile)
+        and os.path.isfile(cert_key_file)
+        and _is_key_file_encrypted(cert_key_file)
     ):
         raise SSLError("Client private key is encrypted, password is required")
 
