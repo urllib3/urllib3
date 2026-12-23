@@ -1,0 +1,1 @@
+Required a password for encrypted keys combined into ``cert_file`` instead of blocking on OpenSSL passphrase prompts.
