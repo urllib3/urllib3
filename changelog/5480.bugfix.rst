@@ -1,0 +1,1 @@
+Fixed a hang caused by OpenSSL prompting for a password when ``cert_file`` contained an encrypted private key and ``key_password`` was omitted.
