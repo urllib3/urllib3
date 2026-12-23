@@ -1,0 +1,1 @@
+Added a Simplified Chinese README (README.zh-CN.md) and a language switch line in both READMEs.
