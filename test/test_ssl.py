@@ -124,6 +124,18 @@ class TestSSL:
 
         context.load_default_certs.assert_called_with()
 
+    def test_wrap_socket_encrypted_cert_file_requires_password(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path
+    ) -> None:
+        combined = tmp_path / "combined.pem"
+        combined.write_bytes(b"Proc-Type: 4,ENCRYPTED\n")
+        context = mock.create_autospec(ssl_.SSLContext)
+        context.options = 0
+        monkeypatch.setattr(ssl_, "SSLContext", lambda *_, **__: context)
+        with pytest.raises(SSLError, match="password is required"):
+            ssl_.ssl_wrap_socket(mock.Mock(), certfile=str(combined))
+        context.load_cert_chain.assert_not_called()
+
     def test_wrap_socket_no_ssltransport(self) -> None:
         with mock.patch("urllib3.util.ssl_.SSLTransport", None):
             with pytest.raises(ProxySchemeUnsupported):
