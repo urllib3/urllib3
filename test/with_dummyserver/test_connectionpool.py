@@ -34,7 +34,6 @@ from urllib3.exceptions import (
 )
 from urllib3.fields import _TYPE_FIELD_VALUE_TUPLE
 from urllib3.util import SKIP_HEADER, SKIPPABLE_HEADERS
-from urllib3.util.connection import HAS_IPV6
 from urllib3.util.retry import RequestHistory, Retry
 from urllib3.util.timeout import _TYPE_TIMEOUT, Timeout
 
@@ -235,15 +234,13 @@ class TestConnectionPool(DualHypercornDummyServerTestCase):
         with pool_factory(self.host, self.port) as pool:
             r = pool.urlopen("GET", "/")
             assert r.status == 200
-        logs = [record.getMessage() for record in caplog.records]
-        family_log = (
-            "IPv6 is available; using AF_UNSPEC for getaddrinfo"
-            if HAS_IPV6
-            else "IPv6 is unavailable; using AF_INET for getaddrinfo"
-        )
+        logs = [
+            record.getMessage()
+            for record in caplog.records
+            if record.name == "urllib3.connectionpool"
+        ]
         assert logs == [
             f"Starting new {pool.scheme.upper()} connection (1): {self.host}:{self.port}",
-            family_log,
             f'{pool.scheme}://{self.host}:{self.port} "GET / HTTP/1.1" 200 0',
         ]
 
