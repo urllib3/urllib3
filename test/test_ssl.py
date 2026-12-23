@@ -271,3 +271,13 @@ class TestSSL:
     ) -> None:
         with pytest.raises(SSLError):
             ssl_.assert_fingerprint(b"certificate", fingerprint)
+
+
+def test_is_key_file_encrypted_handles_non_utf8_preamble(tmp_path):
+    from urllib3.util.ssl_ import _is_key_file_encrypted
+
+    key = tmp_path / "key.pem"
+    key.write_bytes(b"Bag Attributes\n    friendlyName: \xc1kos\n")
+    assert not _is_key_file_encrypted(str(key))
+    key.write_bytes(b"Bag Attributes\nProc-Type: 4,ENCRYPTED\n")
+    assert _is_key_file_encrypted(str(key))
