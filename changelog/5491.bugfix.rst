@@ -1,0 +1,5 @@
+Fixed ``HTTPResponse.read_chunked()`` (and therefore ``stream()`` with
+default arguments) returning still-compressed bytes for chunked responses
+with a ``Content-Encoding`` header, by resolving ``decode_content=None``
+to the response's ``decode_content`` attribute like ``read()`` and
+``read1()`` already did.

@@ -1949,6 +1949,37 @@ class TestResponse:
 
         assert b"foobar" == data
 
+    @pytest.mark.parametrize("read_method", ("stream", "read_chunked"))
+    def test_mock_gzipped_transfer_encoding_chunked_decoded_by_default(
+        self, read_method: str
+    ) -> None:
+        """Chunked bodies should be decoded when decode_content is None.
+
+        Regression test: read_chunked() did not resolve decode_content=None
+        to self.decode_content (unlike read()/read1()), so stream() with
+        default arguments returned the still-compressed bytes.
+        """
+
+        def stream() -> typing.Generator[bytes]:
+            compress = zlib.compressobj(6, zlib.DEFLATED, 16 + zlib.MAX_WBITS)
+            data = compress.compress(b"foobar")
+            data += compress.flush()
+            for i in range(0, len(data), 2):
+                yield data[i : i + 2]
+
+        fp = MockChunkedEncodingResponse(list(stream()))
+        r = httplib.HTTPResponse(MockSock)  # type: ignore[arg-type]
+        r.fp = fp  # type: ignore[assignment]
+        headers = {"transfer-encoding": "chunked", "content-encoding": "gzip"}
+        resp = HTTPResponse(r, preload_content=False, headers=headers)
+
+        if read_method == "stream":
+            chunks = resp.stream()
+        else:
+            chunks = resp.read_chunked(decode_content=None)
+
+        assert b"".join(chunks) == b"foobar"
+
     def test_mock_transfer_encoding_chunked_custom_read(self) -> None:
         stream = [b"foooo", b"bbbbaaaaar"]
         fp = MockChunkedEncodingResponse(stream)
