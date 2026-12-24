@@ -1,0 +1,1 @@
+Fixed inspecting encrypted key files containing non-UTF-8 bytes by reading them in binary mode.
