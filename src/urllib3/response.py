@@ -645,13 +645,14 @@ class BaseHTTPResponse(io.IOBase):
             if content_encoding in self.CONTENT_DECODERS:
                 self._decoder = _get_decoder(content_encoding)
             elif "," in content_encoding:
-                encodings = [
-                    e.strip()
-                    for e in content_encoding.split(",")
-                    if e.strip() in self.CONTENT_DECODERS
-                ]
-                if encodings:
-                    self._decoder = _get_decoder(content_encoding)
+                encodings = [e.strip() for e in content_encoding.split(",")]
+                # "identity" and empty entries are valid in a Content-Encoding
+                # chain but mean "no encoding", so they must not reach
+                # _get_decoder(), which falls back to DeflateDecoder for any
+                # coding it does not recognise.
+                codings = [e for e in encodings if e not in ("", "identity")]
+                if any(e in self.CONTENT_DECODERS for e in codings):
+                    self._decoder = _get_decoder(",".join(codings))
 
         self._decoder_initialized = True
 

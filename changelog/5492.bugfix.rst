@@ -1,0 +1,3 @@
+Fixed decoding of responses whose ``Content-Encoding`` header chains
+``identity`` with a coding urllib3 supports, and made chained decoders flush
+every decoder in the chain instead of only the innermost one.

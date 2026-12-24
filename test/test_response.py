@@ -1107,6 +1107,20 @@ class TestResponse:
                 headers={"content-encoding": "gzip, deflate, br, zstd, gzip, deflate"},
             )
 
+    def test_multi_decoding_with_identity(self) -> None:
+        # "identity" is a valid coding in a Content-Encoding chain and means
+        # "no encoding". It used to reach _get_decoder(), which turned it into
+        # a DeflateDecoder and made the response fail to decode.
+        compress = zlib.compressobj(6, zlib.DEFLATED, 16 + zlib.MAX_WBITS)
+        data = compress.compress(b"foo")
+        data += compress.flush()
+
+        for content_encoding in ("gzip, identity", "identity, gzip", "gzip, "):
+            r = HTTPResponse(
+                BytesIO(data), headers={"content-encoding": content_encoding}
+            )
+            assert r.data == b"foo"
+
     def test_full_read_after_partial_read_with_buffered_decoded_data(self) -> None:
         data = zlib.compress(b"foobarbaz")
         fp = BytesIO(data)
