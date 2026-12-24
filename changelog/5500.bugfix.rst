@@ -1,1 +1,1 @@
-Fixed ``RequestField.make_multipart()`` rendering duplicated ``Content-Disposition``, ``Content-Type`` or ``Content-Location`` headers when the caller supplied them under a differently-cased name.
+Fixed ``RequestField.make_multipart()`` rendering a duplicated ``Content-Type`` header when the caller supplied it under a differently-cased name.
