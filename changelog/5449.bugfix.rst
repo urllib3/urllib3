@@ -1,0 +1,1 @@
+Fixed ``HTTPResponse.readlines()`` dropping unread lines from a batch between hinted calls.
