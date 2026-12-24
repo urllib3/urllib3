@@ -798,6 +798,7 @@ class HTTPResponse(BaseHTTPResponse):
         self._fp: _HttplibHTTPResponse | None = None
         self._original_response = original_response
         self._fp_bytes_read = 0
+        self._readlines_iter: typing.Iterator[bytes] | None = None
         self.msg = msg
 
         if body and isinstance(body, (str, bytes)):
@@ -1536,10 +1537,10 @@ class HTTPResponse(BaseHTTPResponse):
     def url(self, url: str | None) -> None:
         self._request_url = url
 
-    def readlines(self, hint: int = -1) -> list[bytes]:
+    def readlines(self, hint: int | None = -1) -> list[bytes]:
         if hint is None or hint < 0:
             hint = None
-        iterator = getattr(self, "_readlines_iter", None)
+        iterator = self._readlines_iter
         if iterator is None:
             iterator = self.__iter__()
             self._readlines_iter = iterator

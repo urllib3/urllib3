@@ -2478,7 +2478,7 @@ class MockSock:
         return
 
 
-def test_readlines_preserves_unread_lines_between_hinted_batches():
+def test_readlines_preserves_unread_lines_between_hinted_batches() -> None:
     body = b"date,amount\n2026-12-18,12\n2026-12-19,33\n"
     response = HTTPResponse(BytesIO(body), preload_content=False)
     header = response.readlines(1)
