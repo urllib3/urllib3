@@ -30,8 +30,10 @@ from urllib3.response import (  # type: ignore[attr-defined]
     _MAX_CHUNK_LINE_LENGTH,
     BaseHTTPResponse,
     BytesQueueBuffer,
+    ContentDecoder,
     GzipDecoder,
     HTTPResponse,
+    MultiDecoder,
     brotli,
 )
 from urllib3.util.response import is_fp_closed
@@ -1120,6 +1122,37 @@ class TestResponse:
                 BytesIO(data), headers={"content-encoding": content_encoding}
             )
             assert r.data == b"foo"
+
+    def test_multi_decoder_flushes_every_decoder(self) -> None:
+        # Bytes buffered by an outer decoder are only complete after it is
+        # flushed, and they still have to pass through the decoders that follow
+        # it. Flushing only the innermost decoder dropped them and skipped the
+        # end-of-stream checks of the others.
+        class RecordingDecoder(ContentDecoder):
+            def __init__(self, name: str) -> None:
+                self.name = name
+
+            def decompress(self, data: bytes, max_length: int = -1) -> bytes:
+                return data
+
+            def flush(self) -> bytes:
+                return b"[" + self.name.encode() + b"]"
+
+            @property
+            def has_unconsumed_tail(self) -> bool:
+                return False
+
+        class IncompleteDecoder(RecordingDecoder):
+            def flush(self) -> bytes:
+                raise DecodeError("outer decoder is incomplete")
+
+        decoder = MultiDecoder("gzip, gzip")
+        decoder._decoders = [RecordingDecoder("inner"), RecordingDecoder("outer")]
+        assert decoder.flush() == b"[outer][inner]"
+
+        decoder._decoders = [RecordingDecoder("inner"), IncompleteDecoder("outer")]
+        with pytest.raises(DecodeError, match="outer decoder is incomplete"):
+            decoder.flush()
 
     def test_full_read_after_partial_read_with_buffered_decoded_data(self) -> None:
         data = zlib.compress(b"foobarbaz")

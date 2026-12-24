@@ -352,7 +352,14 @@ class MultiDecoder(ContentDecoder):
         self._decoders = [_get_decoder(e) for e in encodings]
 
     def flush(self) -> bytes:
-        return self._decoders[0].flush()
+        # Decoding runs from the outermost coding to the innermost, so bytes
+        # buffered by an outer decoder still have to pass through the decoders
+        # that follow it. Flushing only the innermost one drops them and skips
+        # the end-of-stream checks of the others.
+        data = b""
+        for decoder in reversed(self._decoders):
+            data = decoder.decompress(data) + decoder.flush()
+        return data
 
     def decompress(self, data: bytes, max_length: int = -1) -> bytes:
         if max_length <= 0:
