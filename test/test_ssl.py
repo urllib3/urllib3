@@ -3,6 +3,7 @@ from __future__ import annotations
 import ssl
 import sys
 import typing
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -273,7 +274,7 @@ class TestSSL:
             ssl_.assert_fingerprint(b"certificate", fingerprint)
 
 
-def test_is_key_file_encrypted_handles_non_utf8_preamble(tmp_path):
+def test_is_key_file_encrypted_handles_non_utf8_preamble(tmp_path: Path) -> None:
     from urllib3.util.ssl_ import _is_key_file_encrypted
 
     key = tmp_path / "key.pem"
