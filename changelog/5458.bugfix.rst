@@ -1,0 +1,1 @@
+Filtered ``User-Agent`` headers case-insensitively in the Emscripten fetch transports.

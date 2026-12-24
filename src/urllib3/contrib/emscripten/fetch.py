@@ -228,7 +228,9 @@ class _StreamingFetcher:
 
     def send(self, request: EmscriptenRequest) -> EmscriptenResponse:
         headers = {
-            k: v for k, v in request.headers.items() if k.lower() not in HEADERS_TO_IGNORE
+            k: v
+            for k, v in request.headers.items()
+            if k.lower() not in HEADERS_TO_IGNORE
         }
 
         body = request.body
