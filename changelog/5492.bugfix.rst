@@ -1,0 +1,1 @@
+Fixed chained ``Content-Encoding`` handling so ``identity`` and empty tokens are ignored instead of falling back to ``DeflateDecoder``, and so ``MultiDecoder.flush()`` flushes outer decoders before inner decoders.

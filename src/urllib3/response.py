@@ -343,7 +343,9 @@ class MultiDecoder(ContentDecoder):
     max_decode_links = 5
 
     def __init__(self, modes: str) -> None:
-        encodings = [m.strip() for m in modes.split(",")]
+        encodings = [
+            e for m in modes.split(",") if (e := m.strip()) and e != "identity"
+        ]
         if len(encodings) > self.max_decode_links:
             raise DecodeError(
                 "Too many content encodings in the chain: "
@@ -352,7 +354,10 @@ class MultiDecoder(ContentDecoder):
         self._decoders = [_get_decoder(e) for e in encodings]
 
     def flush(self) -> bytes:
-        return self._decoders[0].flush()
+        data = b""
+        for d in reversed(self._decoders):
+            data = d.decompress(data) + d.flush()
+        return data
 
     def decompress(self, data: bytes, max_length: int = -1) -> bytes:
         if max_length <= 0:
@@ -651,7 +656,7 @@ class BaseHTTPResponse(io.IOBase):
                     if e.strip() in self.CONTENT_DECODERS
                 ]
                 if encodings:
-                    self._decoder = _get_decoder(content_encoding)
+                    self._decoder = _get_decoder(",".join(encodings))
 
         self._decoder_initialized = True
 
