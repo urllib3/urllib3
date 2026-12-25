@@ -1,0 +1,2 @@
+Fixed ``HTTPConnectionPool.urlopen()`` leaking connections when
+``release_conn=False`` is passed with ``preload_content=True``.
