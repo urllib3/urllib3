@@ -1,0 +1,1 @@
+Increased the timeout in ``test_read_chunked_with_trailing_data_does_not_hang`` to reduce flakiness on slower runners.
