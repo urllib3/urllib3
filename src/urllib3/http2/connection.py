@@ -191,6 +191,8 @@ class HTTP2Connection(HTTPSConnection):
                     if data_to_send := conn.data_to_send():
                         self.sock.sendall(data_to_send)
                 conn.end_stream(self._h2_stream)
+                if data_to_send := conn.data_to_send():
+                    self.sock.sendall(data_to_send)
                 return
 
             if isinstance(data, str):  # str -> bytes
@@ -207,6 +209,8 @@ class HTTP2Connection(HTTPSConnection):
                         if data_to_send := conn.data_to_send():
                             self.sock.sendall(data_to_send)
                     conn.end_stream(self._h2_stream)
+                    if data_to_send := conn.data_to_send():
+                        self.sock.sendall(data_to_send)
             except TypeError:
                 raise TypeError(
                     "`data` should be str, bytes, iterable, or file. got %r"
