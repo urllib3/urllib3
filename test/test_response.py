@@ -2202,6 +2202,20 @@ class TestResponse:
             continue
         resp.release_conn.assert_called_once_with()  # type: ignore[attr-defined]
 
+    @pytest.mark.parametrize("request_method", ["HEAD", "head", "Head"])
+    def test_head_response_ignores_content_length(self, request_method: str) -> None:
+        fp = BytesIO(b"")
+        resp = HTTPResponse(
+            fp,
+            status=200,
+            headers={"content-length": "100"},
+            preload_content=False,
+            enforce_content_length=True,
+            request_method=request_method,
+        )
+        assert resp.length_remaining == 0
+        assert resp.read(1) == b""
+
     def test_getheaders(self) -> None:
         headers = {"host": "example.com"}
         r = HTTPResponse(headers=headers)

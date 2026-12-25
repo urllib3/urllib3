@@ -928,7 +928,11 @@ class HTTPResponse(BaseHTTPResponse):
             status = 0
 
         # Check for responses that shouldn't include a body
-        if status in (204, 304) or 100 <= status < 200 or request_method == "HEAD":
+        if (
+            status in (204, 304)
+            or 100 <= status < 200
+            or (request_method is not None and request_method.upper() == "HEAD")
+        ):
             length = 0
 
         return length

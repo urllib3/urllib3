@@ -1,0 +1,1 @@
+Fixed HTTPResponse._init_length() to handle HEAD request methods case-insensitively when ignoring Content-Length.
