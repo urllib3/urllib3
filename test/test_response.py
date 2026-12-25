@@ -1105,7 +1105,9 @@ class TestResponse:
         ):
             HTTPResponse(
                 fp,
-                headers={"content-encoding": "gzip, deflate, br, zstd, gzip, deflate"},
+                headers={
+                    "content-encoding": "gzip, deflate, gzip, deflate, gzip, deflate"
+                },
             )
 
     @pytest.mark.parametrize(
