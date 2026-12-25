@@ -420,10 +420,10 @@ def ssl_wrap_socket(
         # try to load OS default certs; works well on Windows.
         context.load_default_certs()
 
-    # Attempt to detect if we get the goofy behavior of the
-    # keyfile being encrypted and OpenSSL asking for the
-    # passphrase via the terminal and instead error out.
-    if keyfile and key_password is None and _is_key_file_encrypted(keyfile):
+    # Avoid OpenSSL's interactive password prompt, including when the private
+    # key is stored in the same PEM file as the certificate.
+    key_path = keyfile if keyfile is not None else certfile
+    if key_path and key_password is None and _is_key_file_encrypted(key_path):
         raise SSLError("Client private key is encrypted, password is required")
 
     if certfile:
@@ -453,10 +453,10 @@ def is_ipaddress(hostname: str | bytes) -> bool:
 
 def _is_key_file_encrypted(key_file: str) -> bool:
     """Detects if a key file is encrypted or not."""
-    with open(key_file) as f:
+    with open(key_file, "rb") as f:
         for line in f:
-            # Look for Proc-Type: 4,ENCRYPTED
-            if "ENCRYPTED" in line:
+            # Look for Proc-Type: 4,ENCRYPTED or BEGIN ENCRYPTED PRIVATE KEY.
+            if b"ENCRYPTED" in line:
                 return True
 
     return False
