@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+import pathlib
 import ssl
 import sys
 import typing
@@ -271,3 +273,34 @@ class TestSSL:
     ) -> None:
         with pytest.raises(SSLError):
             ssl_.assert_fingerprint(b"certificate", fingerprint)
+
+    @pytest.mark.parametrize(
+        ["label", "encrypted"],
+        [(b"PRIVATE KEY", False), (b"ENCRYPTED PRIVATE KEY", True)],
+    )
+    def test_wrap_socket_key_file_with_non_ascii_bytes(
+        self, tmp_path: pathlib.Path, label: bytes, encrypted: bool
+    ) -> None:
+        # 0xC1 is not valid UTF-8 and 0x81 is undefined in cp1252.
+        key_file = tmp_path / "key.pem"
+        key_file.write_bytes(
+            b"Bag Attributes\n    friendlyName: \xc1\x81\n-----BEGIN "
+            + label
+            + b"-----\n"
+        )
+        context = mock.create_autospec(ssl_.SSLContext)
+        expectation: typing.ContextManager[object] = contextlib.nullcontext()
+        if encrypted:
+            expectation = pytest.raises(SSLError, match="password is required")
+
+        with expectation:
+            ssl_.ssl_wrap_socket(
+                mock.Mock(),
+                keyfile=str(key_file),
+                certfile="cert.pem",
+                ssl_context=context,
+            )
+
+        assert context.load_cert_chain.call_args_list == (
+            [] if encrypted else [mock.call("cert.pem", str(key_file))]
+        )
