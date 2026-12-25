@@ -379,11 +379,14 @@ class Retry:
 
     def sleep_for_retry(self, response: BaseHTTPResponse) -> bool:
         retry_after = self.get_retry_after(response)
+        if retry_after is None:
+            return False
+
+        # A zero delay means "retry immediately", so don't fall back to the
+        # exponential backoff in sleep().
         if retry_after:
             time.sleep(retry_after)
-            return True
-
-        return False
+        return True
 
     def _sleep_backoff(self) -> None:
         backoff = self.get_backoff_time()
