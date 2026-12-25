@@ -187,6 +187,9 @@ Request Data
 Headers
 ~~~~~~~
 
+Request headers replace the pool manager's default headers. See
+:ref:`request-headers` for how to combine them.
+
 You can specify headers as a dictionary in the ``headers`` argument in :meth:`~urllib3.PoolManager.request`:
 
 .. code-block:: python

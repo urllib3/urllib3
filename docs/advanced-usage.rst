@@ -680,3 +680,26 @@ flag that isn't set by default, and then makes a HTTPS request:
 Note that this is different from passing an ``options`` argument to
 :func:`~urllib3.util.create_urllib3_context` because we don't overwrite
 the default options: we only add a new one.
+
+.. _request-headers:
+
+Overriding default headers
+--------------------------
+
+When you pass ``headers`` to a request, they replace all the default headers
+set on the :class:`~urllib3.PoolManager`, even if the header names differ.
+Omit ``headers`` or pass ``None`` to use the defaults.
+
+To keep the defaults and add headers for one request, combine them with
+the union operator (``|``):
+
+.. code-block:: python
+
+    import urllib3
+
+    http = urllib3.PoolManager(headers=urllib3.HTTPHeaderDict({"User-Agent": "my-app"}))
+    headers = http.headers | {"Accept": "application/json"}
+    resp = http.request("GET", "https://httpbin.org/headers", headers=headers)
+
+With ``HTTPHeaderDict``, the union keeps both values if a header appears
+on both sides. With two plain dictionaries, the right-hand value wins.
