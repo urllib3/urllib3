@@ -1111,20 +1111,17 @@ class HTTPResponse(BaseHTTPResponse):
         parameters: ``decode_content`` and ``cache_content``.
 
         :param amt:
-            How much of the content to read. If specified, caching is skipped
-            because it doesn't make sense to cache partial content as the full
-            response.
+            Maximum number of bytes to read. A negative value or ``None``
+            reads all remaining data. A non-negative value disables caching,
+            even if the entire response fits in the requested size.
 
         :param decode_content:
             If True, will attempt to decode the body based on the
             'content-encoding' header.
 
         :param cache_content:
-            If True, will save the returned data such that the same result is
-            returned despite of the state of the underlying file object. This
-            is useful if you want the ``.data`` property to continue working
-            after having ``.read()`` the file object. (Overridden if ``amt`` is
-            set.)
+            If True and ``amt`` is negative or ``None``, save the returned
+            data for subsequent access through the ``.data`` property.
         """
         self._init_decoder()
         if decode_content is None:
