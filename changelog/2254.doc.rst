@@ -1,0 +1,1 @@
+Documented how request headers replace pool manager defaults and how to combine them.
