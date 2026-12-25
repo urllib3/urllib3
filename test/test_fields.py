@@ -36,6 +36,10 @@ class TestRequestField:
         )
         assert headers_field.render_headers() == "Content-Length: 4\r\n\r\n"
 
+    def test_render_headers_skips_empty_values(self) -> None:
+        field = RequestField("somename", "data", headers={"X-Empty": "", "X-Set": "1"})
+        assert field.render_headers() == "X-Set: 1\r\n\r\n"
+
     def test_make_multipart(self) -> None:
         field = RequestField("somename", "data")
         field.make_multipart(content_type="image/jpg", content_location="/test")

@@ -1,0 +1,1 @@
+Added test coverage for empty header values in ``RequestField.render_headers`` and for proxy URLs without a netloc in ``ProxyManager.proxy_headers``.

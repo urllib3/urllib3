@@ -87,6 +87,14 @@ class TestProxyManager:
 
             assert headers == expected_headers
 
+    @pytest.mark.parametrize("proxy_scheme", ["http", "https"])
+    def test_proxy_headers_without_netloc(self, proxy_scheme: str) -> None:
+        proxy_url = f"{proxy_scheme}://something:1234"
+        with ProxyManager(proxy_url) as p:
+            # A URL without a netloc produces no Host header.
+            headers = p._set_proxy_headers("/path-only")
+            assert headers == {"Accept": "*/*"}
+
     def test_default_port(self) -> None:
         with ProxyManager("http://something") as p:
             assert p.proxy is not None
