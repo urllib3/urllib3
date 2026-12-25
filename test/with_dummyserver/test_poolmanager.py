@@ -308,6 +308,29 @@ class TestPoolManager(DualHypercornDummyServerTestCase):
             assert "cookie" not in data
             assert "Cookie" not in data
 
+    def test_redirect_cross_host_remove_bytes_headers(
+        self, pool_manager_factory: PoolManagerFactory
+    ) -> None:
+        with pool_manager_factory() as http:
+            r = http.urlopen(
+                "GET",
+                f"{self.base_url}/redirect?target={self.base_url_alt}/headers"
+                "&status=302%20Found",
+                headers={
+                    b"Authorization": b"foo",
+                    b"Proxy-Authorization": b"bar",
+                    b"Cookie": b"foo=bar",
+                },
+            )
+
+            assert r.status == 200
+
+            data = r.json()
+
+            assert "Authorization" not in data
+            assert "Proxy-Authorization" not in data
+            assert "Cookie" not in data
+
     def test_redirect_cross_host_headers_none(
         self, pool_manager_factory: PoolManagerFactory
     ) -> None:
