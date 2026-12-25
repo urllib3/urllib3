@@ -378,6 +378,9 @@ class Retry:
         return self.parse_retry_after(retry_after)
 
     def sleep_for_retry(self, response: BaseHTTPResponse) -> bool:
+        if not self.respect_retry_after_header:
+            return False
+
         retry_after = self.get_retry_after(response)
         if retry_after:
             time.sleep(retry_after)

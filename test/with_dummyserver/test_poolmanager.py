@@ -541,6 +541,16 @@ class TestPoolManager(DualHypercornDummyServerTestCase):
             assert r.status == 200
             sleep_mock.assert_not_called()
 
+            # Retry-After is ignored when respect_retry_after_header is False.
+            with mock.patch("time.sleep") as sleep_mock:
+                r = http.request(
+                    "GET",
+                    f"{self.base_url}/redirect_after",
+                    retries=Retry(respect_retry_after_header=False),
+                )
+            assert r.status == 200
+            sleep_mock.assert_not_called()
+
     def test_redirect_retry_after_keeps_pool_retry_after_max(
         self, pool_manager_factory: PoolManagerFactory
     ) -> None:

@@ -433,6 +433,24 @@ class TestRetry:
         new_retry = retry.new()
         assert new_retry.respect_retry_after_header == respect_retry_after_header
 
+    @pytest.mark.parametrize("respect_retry_after_header", [True, False])
+    def test_sleep_for_retry_respect_retry_after_header(
+        self, respect_retry_after_header: bool
+    ) -> None:
+        # Redirects call sleep_for_retry() directly instead of sleep().
+        retry = Retry(respect_retry_after_header=respect_retry_after_header)
+        response = HTTPResponse(
+            status=303, headers={"Location": "/", "Retry-After": "3600"}
+        )
+        with mock.patch("time.sleep") as sleep_mock:
+            slept = retry.sleep_for_retry(response)
+
+        assert slept is respect_retry_after_header
+        if respect_retry_after_header:
+            sleep_mock.assert_called_once_with(3600)
+        else:
+            sleep_mock.assert_not_called()
+
     @pytest.mark.parametrize(
         "retry_after_header,respect_retry_after_header,sleep_duration",
         [
