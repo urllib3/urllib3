@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import time
 import typing
 from enum import Enum
@@ -147,12 +148,15 @@ class Timeout:
                 "be an int, float or None."
             )
         try:
-            float(value)
+            float_value = float(value)
         except (TypeError, ValueError):
             raise ValueError(
                 "Timeout value %s was %s, but it must be an "
                 "int, float or None." % (name, value)
             ) from None
+
+        if math.isnan(float_value):
+            raise ValueError(f"Timeout value {name} was {value}, but it cannot be NaN.")
 
         try:
             if value <= 0:
@@ -234,13 +238,13 @@ class Timeout:
         :return: Connect timeout.
         :rtype: int, float, :attr:`Timeout.DEFAULT_TIMEOUT` or None
         """
-        if self.total is None:
+        if self.total is None or self.total is _DEFAULT_TIMEOUT:
             return self._connect
 
         if self._connect is None or self._connect is _DEFAULT_TIMEOUT:
             return self.total
 
-        return min(self._connect, self.total)  # type: ignore[type-var]
+        return min(self._connect, self.total)
 
     @property
     def read_timeout(self) -> float | None:

@@ -7,6 +7,7 @@ import ssl
 import sys
 import typing
 import warnings
+from decimal import Decimal
 from test import ImportBlocker, ModuleStash, notBrotli, notZstd, onlyBrotli, onlyZstd
 from unittest import mock
 from unittest.mock import MagicMock, Mock, patch
@@ -958,10 +959,14 @@ class TestUtil:
             ({"connect": 0}, "less than or equal"),
             ({"read": "foo"}, "int, float or None"),
             ({"read": "1.0"}, "int, float or None"),
+            ({"connect": float("nan")}, "cannot be NaN"),
+            ({"read": float("nan")}, "cannot be NaN"),
+            ({"total": float("nan")}, "cannot be NaN"),
+            ({"connect": Decimal("NaN")}, "cannot be NaN"),
         ],
     )
     def test_invalid_timeouts(
-        self, kwargs: dict[str, int | bool], message: str
+        self, kwargs: dict[str, typing.Any], message: str
     ) -> None:
         with pytest.raises(ValueError, match=message):
             Timeout(**kwargs)
@@ -1007,6 +1012,15 @@ class TestUtil:
 
         timeout = Timeout(5)
         assert timeout.total == 5
+
+        timeout = Timeout(total=Timeout.DEFAULT_TIMEOUT, connect=5)
+        assert timeout.connect_timeout == 5
+
+        timeout = Timeout(total=Timeout.DEFAULT_TIMEOUT, connect=None)
+        assert timeout.connect_timeout is None
+
+        timeout = Timeout(total=Timeout.DEFAULT_TIMEOUT)
+        assert timeout.connect_timeout is _DEFAULT_TIMEOUT
 
     def test_timeout_default_resolve(self) -> None:
         """The timeout default is resolved when read_timeout is accessed."""
