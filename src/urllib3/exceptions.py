@@ -327,8 +327,14 @@ class HeaderParsingError(HTTPError):
     def __init__(
         self, defects: list[MessageDefect], unparsed_data: bytes | str | None
     ) -> None:
+        self.defects = defects
+        self.unparsed_data = unparsed_data
         message = f"{defects or 'Unknown'}, unparsed data: {unparsed_data!r}"
         super().__init__(message)
+
+    def __reduce__(self) -> _TYPE_REDUCE_RESULT:
+        # For pickling purposes.
+        return self.__class__, (self.defects, self.unparsed_data)
 
 
 class UnrewindableBodyError(HTTPError):

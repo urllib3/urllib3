@@ -68,6 +68,15 @@ class TestPickle:
             # reason is likely an exception so do string comparison instead
             assert str(exception._reason) == str(result._reason)  # type: ignore[attr-defined]
 
+    def test_header_parsing_error(self) -> None:
+        exception = HeaderParsingError([MessageDefect("defects")], "unparsed_data")
+        result = pickle.loads(pickle.dumps(exception))
+        assert isinstance(result, HeaderParsingError)
+        assert len(result.defects) == 1
+        assert isinstance(result.defects[0], MessageDefect)
+        assert result.unparsed_data == "unparsed_data"
+        assert str(result) == str(exception)
+
     def test_invalid_chunk_length(self) -> None:
         response = HTTPResponse(
             body=io.BytesIO(b"abcdef"),
