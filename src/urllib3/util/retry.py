@@ -128,7 +128,7 @@ class Retry:
         for unexpected edge cases and avoid infinite retry loops.
 
     :param Collection allowed_methods:
-        Set of uppercased HTTP method verbs that we should retry on.
+        Set of HTTP method verbs that we should retry on.
 
         By default, we only retry on methods which are considered to be
         idempotent (multiple requests with the same parameters end with the
@@ -265,7 +265,12 @@ class Retry:
                 FutureWarning,
                 stacklevel=2,
             )
-        self.allowed_methods = allowed_methods
+        if allowed_methods and not isinstance(allowed_methods, str):
+            self.allowed_methods: typing.Collection[str] | None = frozenset(
+                method.upper() for method in allowed_methods
+            )
+        else:
+            self.allowed_methods = allowed_methods
         self.backoff_factor = backoff_factor
         self.backoff_max = backoff_max
         self.retry_after_max = retry_after_max

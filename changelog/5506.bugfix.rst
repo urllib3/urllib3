@@ -1,0 +1,1 @@
+Normalized ``Retry`` ``allowed_methods`` to uppercase so lowercase verbs such as ``"get"`` are retried as expected.

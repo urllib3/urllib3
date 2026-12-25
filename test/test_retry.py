@@ -300,6 +300,12 @@ class TestRetry:
         assert not retry.is_retry("GET", status_code=500)
         assert retry.is_retry("POST", status_code=500)
 
+    def test_allowed_methods_case_insensitive(self) -> None:
+        retry = Retry(status_forcelist=[500], allowed_methods=["post"])
+        assert not retry.is_retry("GET", status_code=500)
+        assert retry.is_retry("POST", status_code=500)
+        assert retry.is_retry("post", status_code=500)
+
     def test_false_allowed_methods(self) -> None:
         # False is also accepted to mean retry on any method, since 1.26.x
         retry = Retry(status_forcelist=[500], allowed_methods=False)  # type: ignore[arg-type]
