@@ -309,6 +309,26 @@ class TestConnectionPool:
             assert not c.is_same_host("https://example.com:443/")
 
     @pytest.mark.parametrize(
+        "pool_cls, url, expected",
+        [
+            (HTTPConnectionPool, "//evil.example.com/path", False),
+            (HTTPSConnectionPool, "//evil.example.com/path", False),
+            (HTTPConnectionPool, "//example.com:8080/path", False),
+            (HTTPConnectionPool, "//example.com/path", True),
+            (HTTPConnectionPool, "/path", True),
+            (HTTPSConnectionPool, "/path", True),
+        ],
+    )
+    def test_same_host_scheme_relative(
+        self,
+        pool_cls: type[HTTPConnectionPool],
+        url: str,
+        expected: bool,
+    ) -> None:
+        with pool_cls("example.com") as c:
+            assert c.is_same_host(url) is expected
+
+    @pytest.mark.parametrize(
         "url, expected_port",
         [
             ("http://example.com:0/", 0),
