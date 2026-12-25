@@ -1,0 +1,1 @@
+Fixed a duplicated word in the ``BodyNotHttplibCompatible`` error message.
