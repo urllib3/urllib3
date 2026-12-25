@@ -1,0 +1,1 @@
+Fixed ``HTTPResponse.get_redirect_location()`` returning every ``Location`` value joined with a comma when a redirect response repeats the header, which made urllib3 follow a URL the server never sent. The first value is now returned.
