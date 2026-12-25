@@ -600,10 +600,14 @@ class ProxyManager(PoolManager):
         **connection_pool_kw: typing.Any,
     ) -> None:
         if isinstance(proxy_url, HTTPConnectionPool):
-            str_proxy_url = f"{proxy_url.scheme}://{proxy_url.host}:{proxy_url.port}"
+            host = (
+                f"[{proxy_url.host}]"
+                if ":" in proxy_url.host and not proxy_url.host.startswith("[")
+                else proxy_url.host
+            )
+            proxy = Url(scheme=proxy_url.scheme, host=host, port=proxy_url.port)
         else:
-            str_proxy_url = proxy_url
-        proxy = parse_url(str_proxy_url)
+            proxy = parse_url(proxy_url)
 
         if proxy.scheme not in ("http", "https"):
             raise ProxySchemeUnknown(proxy.scheme)
