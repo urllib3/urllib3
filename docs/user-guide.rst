@@ -164,20 +164,19 @@ to ``False``. By default HTTP responses are closed after reading all bytes, this
 
 .. code-block:: python
 
+    import csv
     import io
     import urllib3
 
-    resp = urllib3.request("GET", "https://example.com", preload_content=False)
+    resp = urllib3.request("GET", "https://example.com/orders.csv", preload_content=False)
     resp.auto_close = False
 
-    for line in io.TextIOWrapper(resp):
-        print(line)
-    # <!doctype html>
-    # <html>
-    # <head>
-    # ....
-    # </body>
-    # </html>
+    with io.TextIOWrapper(resp, encoding="utf-8", newline="") as text:
+        for row in csv.DictReader(text):
+            print(row["order_id"], row["note"])
+
+Use ``newline=""`` when passing a text stream to :class:`csv.DictReader`. This lets the CSV
+reader handle line endings itself, including line breaks inside quoted fields.
 
 .. _request_data:
 
