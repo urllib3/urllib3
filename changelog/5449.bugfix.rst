@@ -1,0 +1,1 @@
+Fixed ``HTTPResponse.readlines(hint)`` discarding unread lines when a positive ``hint`` stopped reading before the end of the response body.
