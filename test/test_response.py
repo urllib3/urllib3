@@ -32,6 +32,7 @@ from urllib3.response import (  # type: ignore[attr-defined]
     BytesQueueBuffer,
     GzipDecoder,
     HTTPResponse,
+    MultiDecoder,
     brotli,
 )
 from urllib3.util.response import is_fp_closed
@@ -1104,7 +1105,77 @@ class TestResponse:
         ):
             HTTPResponse(
                 fp,
-                headers={"content-encoding": "gzip, deflate, br, zstd, gzip, deflate"},
+                headers={
+                    "content-encoding": "gzip, deflate, gzip, deflate, gzip, deflate"
+                },
+            )
+
+    @pytest.mark.parametrize(
+        "content_encoding",
+        [
+            "gzip, identity",
+            "identity, gzip",
+            "gzip, ",
+            ", gzip",
+            "gzip, identity, ",
+        ],
+    )
+    def test_multi_decoding_ignores_identity_and_empty_tokens(
+        self, content_encoding: str
+    ) -> None:
+        payload = gzip.compress(b"hello world")
+        r = HTTPResponse(
+            BytesIO(payload), headers={"content-encoding": content_encoding}
+        )
+        assert r.data == b"hello world"
+
+    def test_multi_decoder_ignores_identity_and_empty_tokens_directly(self) -> None:
+        payload = gzip.compress(b"hello world")
+        decoder = MultiDecoder("gzip, identity, ")
+        assert decoder.decompress(payload) + decoder.flush() == b"hello world"
+
+    def test_multi_decoder_flush_flushes_outer_decoders(self) -> None:
+        decoder = MultiDecoder("deflate, gzip")
+        flushed: list[str] = []
+
+        class _StubDecoder:
+            def __init__(self, name: str, flush_data: bytes = b"") -> None:
+                self._name = name
+                self._flush_data = flush_data
+
+            def decompress(self, data: bytes, max_length: int = -1) -> bytes:
+                if data:
+                    flushed.append(f"{self._name}.decompress({data!r})")
+                    return data.upper()
+                return b""
+
+            def flush(self) -> bytes:
+                flushed.append(f"{self._name}.flush()")
+                return self._flush_data
+
+        decoder._decoders = [
+            _StubDecoder("inner", b"!"),  # type: ignore[list-item]
+            _StubDecoder("outer", b"ok"),  # type: ignore[list-item]
+        ]
+        assert decoder.flush() == b"OK!"
+        assert flushed == [
+            "outer.flush()",
+            "inner.decompress(b'ok')",
+            "inner.flush()",
+        ]
+
+    @onlyZstd()
+    def test_multi_decoding_flush_validates_outer_decoder_eof(self) -> None:
+        compressor = zlib.compressobj(6, zlib.DEFLATED, 16 + zlib.MAX_WBITS)
+        gzip_data = compressor.compress(b"hello") + compressor.flush()
+        # Truncate outer zstd stream so EOF is never reached
+        zstd_full = zstd_compress(gzip_data)
+        truncated = zstd_full[:-1]
+
+        with pytest.raises(DecodeError, match="Zstandard data is incomplete"):
+            HTTPResponse(
+                BytesIO(truncated),
+                headers={"content-encoding": "gzip, zstd"},
             )
 
     def test_full_read_after_partial_read_with_buffered_decoded_data(self) -> None:
