@@ -1,0 +1,1 @@
+Fixed HTTP/2 request bodies larger than the maximum frame size raising ``FrameTooLargeError``.
