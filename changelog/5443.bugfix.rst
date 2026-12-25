@@ -1,0 +1,1 @@
+Fixed comparisons between ``HTTPHeaderDict`` and ``str`` or ``bytes`` so they always compare unequal.

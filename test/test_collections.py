@@ -359,6 +359,12 @@ class TestHTTPHeaderDict:
         assert d == e
         assert d != 2
 
+    @pytest.mark.parametrize("other", ["abc", b"abc", "", b""])
+    def test_compare_with_string_or_bytes(self, other: str | bytes) -> None:
+        headers = HTTPHeaderDict()
+        assert not (headers == other)
+        assert headers != other
+
     def test_not_equal(self, d: HTTPHeaderDict) -> None:
         b = HTTPHeaderDict(cookie="foo, bar")
         c = NonMappingHeaderContainer(cookie="foo, bar")
