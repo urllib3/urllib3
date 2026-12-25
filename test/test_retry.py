@@ -289,6 +289,15 @@ class TestRetry:
         retry = Retry(total=1, status_forcelist=["418"])  # type: ignore[list-item]
         assert not retry.is_retry("GET", status_code=418)
 
+    @pytest.mark.parametrize(
+        "total,expected", [(None, True), (3, True), (0, False), (False, False)]
+    )
+    def test_is_retry_retry_after_with_total(
+        self, total: int | bool | None, expected: bool
+    ) -> None:
+        retry = Retry(total=total, status=3)
+        assert retry.is_retry("GET", status_code=503, has_retry_after=True) is expected
+
     def test_allowed_methods_with_status_forcelist(self) -> None:
         # None allowed_methods means to retry on any method.
         retry = Retry(status_forcelist=[500], allowed_methods=None)
