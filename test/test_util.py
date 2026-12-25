@@ -1096,6 +1096,22 @@ class TestUtil:
         with patch("urllib3.util.connection.HAS_IPV6", False):
             assert allowed_gai_family() == socket.AF_INET
 
+    def test_ip_family_ipv6_enabled_logs_selection(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.DEBUG, logger="urllib3.util.connection"):
+            with patch("urllib3.util.connection.HAS_IPV6", True):
+                assert allowed_gai_family() == socket.AF_UNSPEC
+        assert "IPv6 is available; using AF_UNSPEC" in caplog.text
+
+    def test_ip_family_ipv6_disabled_logs_selection(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.DEBUG, logger="urllib3.util.connection"):
+            with patch("urllib3.util.connection.HAS_IPV6", False):
+                assert allowed_gai_family() == socket.AF_INET
+        assert "IPv6 is unavailable; using AF_INET" in caplog.text
+
     @pytest.mark.parametrize("headers", [b"foo", None, object])
     def test_assert_header_parsing_throws_typeerror_with_non_headers(
         self, headers: bytes | object | None

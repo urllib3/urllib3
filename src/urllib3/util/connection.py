@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import logging
 import socket
 import typing
 
 from ..exceptions import LocationParseError
 from .timeout import _DEFAULT_TIMEOUT, _TYPE_TIMEOUT
+
+log = logging.getLogger(__name__)
 
 _TYPE_SOCKET_OPTIONS = list[tuple[int, int, typing.Union[int, bytes]]]
 
@@ -108,6 +111,9 @@ def allowed_gai_family() -> socket.AddressFamily:
     family = socket.AF_INET
     if HAS_IPV6:
         family = socket.AF_UNSPEC
+        log.debug("IPv6 is available; using AF_UNSPEC for getaddrinfo")
+    else:
+        log.debug("IPv6 is unavailable; using AF_INET for getaddrinfo")
     return family
 
 
@@ -126,11 +132,14 @@ def _has_ipv6(host: str) -> bool:
             sock = socket.socket(socket.AF_INET6)
             sock.bind((host, 0))
             has_ipv6 = True
-        except Exception:
-            pass
+        except Exception as error:
+            log.debug("Could not bind IPv6 address %s: %s", host, error)
+    else:
+        log.debug("Python was built without IPv6 support")
 
     if sock:
         sock.close()
+    log.debug("IPv6 support detection on %s: %s", host, has_ipv6)
     return has_ipv6
 
 

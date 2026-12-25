@@ -234,7 +234,11 @@ class TestConnectionPool(DualHypercornDummyServerTestCase):
         with pool_factory(self.host, self.port) as pool:
             r = pool.urlopen("GET", "/")
             assert r.status == 200
-        logs = [record.getMessage() for record in caplog.records]
+        logs = [
+            record.getMessage()
+            for record in caplog.records
+            if record.name == "urllib3.connectionpool"
+        ]
         assert logs == [
             f"Starting new {pool.scheme.upper()} connection (1): {self.host}:{self.port}",
             f'{pool.scheme}://{self.host}:{self.port} "GET / HTTP/1.1" 200 0',
