@@ -337,8 +337,9 @@ def _remove_path_dot_segments(path: str) -> str:
         if segment != "..":
             output.append(segment)
         # In this case segment == '..', if we can, we should pop the last
-        # element
-        elif output:
+        # element. Never pop the leading empty segment of an absolute
+        # path: it represents the root, which '..' cannot go above.
+        elif len(output) > 1 or (output and output[0]):
             output.pop()
 
     # If the path starts with '/' and the output is empty or the first string
