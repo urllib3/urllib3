@@ -1,0 +1,1 @@
+Improved ``HTTPResponse.readinto()`` performance by reading directly into the caller's buffer via the underlying file object's ``readinto()`` method when no content decoding is required.
