@@ -259,7 +259,7 @@ class HTTPHeaderDict(typing.MutableMapping[str, str]):
         if isinstance(key, bytes):
             key = key.decode("latin-1")
         val = self._container[key.lower()]
-        return ", ".join(val[1:])
+        return val[1] if len(val) == 2 else ", ".join(val[1:])
 
     def __delitem__(self, key: str) -> None:
         if isinstance(key, bytes):
@@ -431,9 +431,8 @@ class HTTPHeaderDict(typing.MutableMapping[str, str]):
         return f"{type(self).__name__}({dict(self.itermerged())})"
 
     def _copy_from(self, other: HTTPHeaderDict) -> None:
-        for key in other:
-            val = other.getlist(key)
-            self._container[key.lower()] = [key, *val]
+        for key_lower, vals in other._container.items():
+            self._container[key_lower] = vals.copy()
 
     def copy(self) -> Self:
         clone = type(self)()
@@ -442,16 +441,18 @@ class HTTPHeaderDict(typing.MutableMapping[str, str]):
 
     def iteritems(self) -> typing.Iterator[tuple[str, str]]:
         """Iterate over all header lines, including duplicate ones."""
-        for key in self:
-            vals = self._container[key.lower()]
-            for val in vals[1:]:
-                yield vals[0], val
+        for vals in self._container.values():
+            key = vals[0]
+            if len(vals) == 2:
+                yield key, vals[1]
+            else:
+                for val in vals[1:]:
+                    yield key, val
 
     def itermerged(self) -> typing.Iterator[tuple[str, str]]:
         """Iterate over all headers, merging duplicate ones together."""
-        for key in self:
-            val = self._container[key.lower()]
-            yield val[0], ", ".join(val[1:])
+        for val in self._container.values():
+            yield val[0], val[1] if len(val) == 2 else ", ".join(val[1:])
 
     def items(self) -> HTTPHeaderDictItemView:  # type: ignore[override]
         return HTTPHeaderDictItemView(self)

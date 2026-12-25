@@ -325,6 +325,9 @@ class TestHTTPHeaderDict:
         h = d.copy()
         assert d is not h
         assert d == h
+        h.add("cookie", "baz")
+        assert d.getlist("cookie") == ["foo", "bar"]
+        assert h.getlist("cookie") == ["foo", "bar", "baz"]
 
     def test_getlist(self, d: HTTPHeaderDict) -> None:
         assert d.getlist("cookie") == ["foo", "bar"]
