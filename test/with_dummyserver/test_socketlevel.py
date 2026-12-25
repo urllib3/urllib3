@@ -2513,6 +2513,38 @@ class TestStream(SocketDummyServerTestCase):
 
             done_event.set()
 
+    def test_stream_none_yields_chunks_as_they_arrive(self) -> None:
+        allow_second = Event()
+
+        def socket_handler(listener: socket.socket) -> None:
+            sock = listener.accept()[0]
+
+            buf = b""
+            while not buf.endswith(b"\r\n\r\n"):
+                buf += sock.recv(65536)
+
+            sock.sendall(
+                b"HTTP/1.1 200 OK\r\n"
+                b"Content-Length: 12\r\n"
+                b"Content-type: text/plain\r\n"
+                b"\r\n"
+                b"hello,"
+            )
+            allow_second.wait(5)
+            sock.sendall(b" world")
+            sock.close()
+
+        self._start_server(socket_handler)
+        with HTTPConnectionPool(self.host, self.port, retries=False) as pool:
+            r = pool.request("GET", "/", timeout=LONG_TIMEOUT, preload_content=False)
+            try:
+                stream = r.stream(None)
+                assert next(stream) == b"hello,"
+                allow_second.set()
+                assert list(stream) == [b" world"]
+            finally:
+                allow_second.set()
+
     def test_chunked_size_line_too_long_does_not_buffer(self) -> None:
         # A malicious server can advertise chunked encoding and then send an
         # unterminated chunk-size line (no newline). The streaming path must

@@ -1,0 +1,1 @@
+Fixed ``HTTPResponse.stream(amt=None)`` to yield data as it arrives using ``read1()`` instead of waiting for the complete response.
