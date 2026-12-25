@@ -1,0 +1,1 @@
+Added a debug log message with the number of seconds urllib3 waits when it honors a ``Retry-After`` header.
