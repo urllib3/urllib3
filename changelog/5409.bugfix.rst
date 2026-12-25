@@ -1,0 +1,4 @@
+Stopped sending the ``userinfo`` component of a request URL in the absolute-form
+request target, so credentials in a URL are no longer disclosed to a forwarding
+HTTP proxy or an origin server, as required by RFC 9110 Section 4.2.4. urllib3
+never used those credentials to authenticate.

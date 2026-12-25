@@ -1227,6 +1227,18 @@ class TestProxyManager(SocketDummyServerTestCase):
                 b"Host: example.com",
                 id="empty-fragment",
             ),
+            pytest.param(
+                "http://user:s3cr3t@example.com/path",
+                b"GET http://example.com/path HTTP/1.1",
+                b"Host: example.com",
+                id="userinfo",
+            ),
+            pytest.param(
+                "http://user:s3cr3t@example.com/path?x=1#marker=value",
+                b"GET http://example.com/path?x=1 HTTP/1.1",
+                b"Host: example.com",
+                id="userinfo-and-fragment",
+            ),
         ],
     )
     def test_simple(
