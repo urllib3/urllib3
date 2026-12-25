@@ -1665,6 +1665,50 @@ class TestProxyManager(SocketDummyServerTestCase):
                 == "Tunnel connection failed: 501 Not Implemented"
             )
 
+    @pytest.mark.parametrize(
+        ["response", "error"],
+        [
+            (b"", ProtocolError),
+            (
+                b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 10\r\n\r\n",
+                ReadTimeoutError,
+            ),
+        ],
+    )
+    def test_post_is_not_resent_after_the_proxy_received_it(
+        self, response: bytes, error: type[Exception]
+    ) -> None:
+        done = Event()
+        received = []
+
+        def http_socket_handler(listener: socket.socket) -> None:
+            listener.settimeout(LONG_TIMEOUT)
+            stalled = []
+            while not done.is_set():
+                try:
+                    sock = listener.accept()[0]
+                except TimeoutError:
+                    continue
+                received.append(consume_socket(sock))
+                sock.sendall(response)
+                if response:
+                    stalled.append(sock)  # The body never arrives.
+                else:
+                    sock.close()
+            for sock in stalled:
+                sock.close()
+
+        self._start_server(http_socket_handler)
+
+        with proxy_from_url(f"http://{self.host}:{self.port}") as proxy:
+            try:
+                with pytest.raises(error):
+                    proxy.request("POST", "http://example.com", timeout=LONG_TIMEOUT)
+            finally:
+                done.set()
+
+        assert len(received) == 1
+
     def test_early_eof_doesnt_cause_infinite_loop(self) -> None:
         def http_socket_handler(listener: socket.socket) -> None:
             sock = listener.accept()[0]

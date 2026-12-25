@@ -1,0 +1,3 @@
+Fixed requests through a proxy being treated as proxy connection failures, and so
+resent even for non-idempotent methods such as POST, when the connection failed after
+the request had been sent.
