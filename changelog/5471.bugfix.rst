@@ -1,0 +1,1 @@
+Fixed ``HTTP2Connection.send()`` raising ``TypeError`` for string iterables and buffer-protocol request bodies.

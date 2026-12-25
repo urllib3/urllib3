@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import socket
+import typing
 from unittest import mock
 
 import pytest
@@ -231,6 +232,39 @@ class TestHTTP2Connection:
                 1, b"foo\r\nbar\r\n", end_stream=False
             )
             conn._h2_conn._obj.end_stream.assert_called_with(1)
+
+    @pytest.mark.parametrize("body", [bytearray(b"foo"), memoryview(b"foo")])
+    def test_send_buffer_body(self, body: typing.Any) -> None:
+        conn = HTTP2Connection("example.com")
+        conn.sock = mock.MagicMock(sendall=mock.Mock(return_value=None))
+        conn._h2_conn._obj.data_to_send = mock.Mock(return_value=b"bar")  # type: ignore[method-assign]
+        send_data = conn._h2_conn._obj.send_data = mock.Mock(return_value=None)  # type: ignore[method-assign]
+        conn._h2_conn._obj.get_next_available_stream_id = mock.Mock(return_value=1)  # type: ignore[method-assign]
+
+        conn.putrequest("POST", "/")
+        conn.endheaders(message_body=body)
+        conn.send(body)
+
+        send_data.assert_called_once_with(1, b"foo", end_stream=True)
+
+    def test_send_iter_str(self) -> None:
+        conn = HTTP2Connection("example.com")
+        conn.sock = mock.MagicMock(sendall=mock.Mock(return_value=None))
+        conn._h2_conn._obj.data_to_send = mock.Mock(return_value=b"bar")  # type: ignore[method-assign]
+        send_data = conn._h2_conn._obj.send_data = mock.Mock(return_value=None)  # type: ignore[method-assign]
+        conn._h2_conn._obj.end_stream = mock.Mock(return_value=None)  # type: ignore[method-assign]
+        conn._h2_conn._obj.get_next_available_stream_id = mock.Mock(return_value=1)  # type: ignore[method-assign]
+
+        conn.putrequest("POST", "/")
+        conn.endheaders(message_body=["foo", "bar"])
+        conn.send(["foo", "bar"])
+
+        send_data.assert_has_calls(
+            [
+                mock.call(1, b"foo", end_stream=False),
+                mock.call(1, b"bar", end_stream=False),
+            ]
+        )
 
     def test_send_invalid_type(self) -> None:
         conn = HTTP2Connection("example.com")
