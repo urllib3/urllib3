@@ -1327,6 +1327,97 @@ class TestHTTPS_Hostname:
         ) as https_pool:
             https_pool.request("GET", "/")
 
+    def test_ssl_context_check_hostname_false(
+        self, no_localhost_san_server: ServerConfig
+    ) -> None:
+        """Ensure user-provided SSLContext with check_hostname=False skips hostname verification."""
+        ctx = ssl.create_default_context(cafile=no_localhost_san_server.ca_certs)
+        ctx.check_hostname = False
+        with HTTPSConnectionPool(
+            no_localhost_san_server.host,
+            no_localhost_san_server.port,
+            ssl_context=ctx,
+        ) as https_pool:
+            r = https_pool.request("GET", "/")
+            assert r.status == 200
+        assert ctx.check_hostname is False
+
+    def test_ssl_context_check_hostname_false_with_assert_hostname(
+        self, no_localhost_san_server: ServerConfig
+    ) -> None:
+        """Ensure explicit assert_hostname overrides SSLContext.check_hostname=False."""
+        ctx = ssl.create_default_context(cafile=no_localhost_san_server.ca_certs)
+        ctx.check_hostname = False
+
+        with HTTPSConnectionPool(
+            no_localhost_san_server.host,
+            no_localhost_san_server.port,
+            ssl_context=ctx,
+            assert_hostname="example.com",
+        ) as https_pool:
+            r = https_pool.request("GET", "/")
+            assert r.status == 200
+
+        with HTTPSConnectionPool(
+            no_localhost_san_server.host,
+            no_localhost_san_server.port,
+            ssl_context=ctx,
+            assert_hostname="other.example.com",
+        ) as https_pool:
+            with pytest.raises(MaxRetryError) as e:
+                https_pool.request("GET", "/")
+            assert type(e.value.reason) is SSLError
+            assert isinstance(e.value.reason.args[0], CertificateError)
+
+    def test_ssl_context_check_hostname_true_with_assert_hostname_false(
+        self, no_localhost_san_server: ServerConfig
+    ) -> None:
+        """Ensure assert_hostname=False disables hostname check without leaking onto reused context."""
+        ctx = ssl.create_default_context(cafile=no_localhost_san_server.ca_certs)
+        assert ctx.check_hostname is True
+
+        with HTTPSConnectionPool(
+            no_localhost_san_server.host,
+            no_localhost_san_server.port,
+            ssl_context=ctx,
+            assert_hostname=False,
+        ) as https_pool:
+            r = https_pool.request("GET", "/")
+            assert r.status == 200
+
+        assert ctx.check_hostname is True
+
+        with HTTPSConnectionPool(
+            no_localhost_san_server.host,
+            no_localhost_san_server.port,
+            ssl_context=ctx,
+        ) as https_pool:
+            with pytest.raises(MaxRetryError) as e:
+                https_pool.request("GET", "/")
+            assert type(e.value.reason) is SSLError
+            assert isinstance(
+                e.value.reason.args[0],
+                (ssl.SSLCertVerificationError, CertificateError),
+            )
+
+    def test_default_ssl_context_rejects_mismatched_hostname(
+        self, no_localhost_san_server: ServerConfig
+    ) -> None:
+        """Ensure default SSLContext still enforces hostname verification."""
+        with HTTPSConnectionPool(
+            no_localhost_san_server.host,
+            no_localhost_san_server.port,
+            cert_reqs="CERT_REQUIRED",
+            ca_certs=no_localhost_san_server.ca_certs,
+        ) as https_pool:
+            with pytest.raises(MaxRetryError) as e:
+                https_pool.request("GET", "/")
+            assert type(e.value.reason) is SSLError
+            assert isinstance(
+                e.value.reason.args[0],
+                (ssl.SSLCertVerificationError, CertificateError),
+            )
+
 
 class TestHTTPS_IPV4SAN:
     def test_can_validate_ip_san(self, ipv4_san_server: ServerConfig) -> None:

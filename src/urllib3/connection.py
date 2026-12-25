@@ -1065,9 +1065,24 @@ def _ssl_wrap_socket_and_match_hostname(
     else:
         context = ssl_context
 
+    # If the caller provided an SSLContext with check_hostname=False, honor
+    # that opt-out unless assert_hostname was explicitly set. pyOpenSSL
+    # contexts always set check_hostname=False internally while relying on
+    # urllib3 to perform hostname verification.
+    original_check_hostname = context.check_hostname
+    if (
+        not default_ssl_context
+        and assert_hostname is None
+        and not ssl_.IS_PYOPENSSL
+        and not original_check_hostname
+    ):
+        assert_hostname = False
+
     context.verify_mode = resolve_cert_reqs(cert_reqs)
 
     # In some cases, we want to verify hostnames ourselves
+    check_hostname = original_check_hostname
+    restore_check_hostname = False
     if (
         # `ssl` can't verify fingerprints or alternate hostnames
         assert_fingerprint
@@ -1079,7 +1094,10 @@ def _ssl_wrap_socket_and_match_hostname(
         or ssl_.IS_PYOPENSSL
         or not ssl_.HAS_NEVER_CHECK_COMMON_NAME
     ):
+        if not default_ssl_context and original_check_hostname:
+            restore_check_hostname = True
         context.check_hostname = False
+        check_hostname = False
 
     # Try to load OS default certs if none are given. We need to do the hasattr() check
     # for custom pyOpenSSL SSLContext objects because they don't support
@@ -1103,18 +1121,22 @@ def _ssl_wrap_socket_and_match_hostname(
         if is_ipaddress(normalized):
             server_hostname = normalized
 
-    ssl_sock = ssl_wrap_socket(
-        sock=sock,
-        keyfile=key_file,
-        certfile=cert_file,
-        key_password=key_password,
-        ca_certs=ca_certs,
-        ca_cert_dir=ca_cert_dir,
-        ca_cert_data=ca_cert_data,
-        server_hostname=server_hostname,
-        ssl_context=context,
-        tls_in_tls=tls_in_tls,
-    )
+    try:
+        ssl_sock = ssl_wrap_socket(
+            sock=sock,
+            keyfile=key_file,
+            certfile=cert_file,
+            key_password=key_password,
+            ca_certs=ca_certs,
+            ca_cert_dir=ca_cert_dir,
+            ca_cert_data=ca_cert_data,
+            server_hostname=server_hostname,
+            ssl_context=context,
+            tls_in_tls=tls_in_tls,
+        )
+    finally:
+        if restore_check_hostname:
+            context.check_hostname = original_check_hostname
 
     try:
         if assert_fingerprint:
@@ -1123,7 +1145,7 @@ def _ssl_wrap_socket_and_match_hostname(
             )
         elif (
             context.verify_mode != ssl.CERT_NONE
-            and not context.check_hostname
+            and not check_hostname
             and assert_hostname is not False
         ):
             cert: _TYPE_PEER_CERT_RET_DICT = ssl_sock.getpeercert()  # type: ignore[assignment]
