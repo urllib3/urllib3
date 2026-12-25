@@ -418,20 +418,10 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
             these headers completely replace any pool-specific headers.
 
         :param retries:
-            Configure the number of retries to allow before raising a
-            :class:`~urllib3.exceptions.MaxRetryError` exception.
+            Retry state to attach to the response. This method makes a
+            single request. :meth:`urlopen` handles retries and redirects.
 
-            Pass ``None`` to retry until you receive a response. Pass a
-            :class:`~urllib3.util.retry.Retry` object for fine-grained control
-            over different types of retries.
-            Pass an integer number to retry connection errors that many times,
-            but no other types of errors. Pass zero to never retry.
-
-            If ``False``, then retries are disabled and any exception is raised
-            immediately. Also, instead of raising a MaxRetryError on redirects,
-            the redirect response will be returned.
-
-        :type retries: :class:`~urllib3.util.retry.Retry`, False, or an int.
+        :type retries: :class:`~urllib3.util.retry.Retry` or None.
 
         :param timeout:
             If specified, overrides the default timeout for this one
@@ -634,17 +624,18 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
             Configure the number of retries to allow before raising a
             :class:`~urllib3.exceptions.MaxRetryError` exception.
 
-            If ``None`` (default) will retry 3 times, see ``Retry.DEFAULT``. Pass a
+            Pass ``None`` (default) to use the pool's retry configuration, which
+            defaults to ``Retry.DEFAULT`` (three retries). An integer sets the
+            total retry limit across connection errors, eligible read errors,
+            and redirects. Pass zero to never retry. Pass a
             :class:`~urllib3.util.retry.Retry` object for fine-grained control
             over different types of retries.
-            Pass an integer number to retry connection errors that many times,
-            but no other types of errors. Pass zero to never retry.
 
             If ``False``, then retries are disabled and any exception is raised
             immediately. Also, instead of raising a MaxRetryError on redirects,
             the redirect response will be returned.
 
-        :type retries: :class:`~urllib3.util.retry.Retry`, False, or an int.
+        :type retries: :class:`~urllib3.util.retry.Retry`, False, an int, or None.
 
         :param redirect:
             If True, automatically handle redirects (status codes 301, 302,
