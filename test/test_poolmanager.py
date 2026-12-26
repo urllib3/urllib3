@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gc
 import socket
+import typing
 from test import resolvesLocalhostFQDN
 from unittest import mock
 from unittest.mock import MagicMock, patch
@@ -9,12 +10,14 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from urllib3 import connection_from_url
-from urllib3.connectionpool import HTTPSConnectionPool
+from urllib3._collections import RecentlyUsedContainer
+from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
 from urllib3.exceptions import LocationValueError
 from urllib3.poolmanager import (
     _DEFAULT_BLOCKSIZE,
     PoolKey,
     PoolManager,
+    _default_key_normalizer,
     key_fn_by_scheme,
 )
 from urllib3.util import retry, timeout
@@ -540,3 +543,150 @@ class TestPoolManager:
 
         # Connection should be closed, because reference to pool_1 is gone.
         assert conn_queue.qsize() == 0
+
+    def test_default_key_normalizer_avoids_copying_request_context(self) -> None:
+        class TrackingContext(dict[str, typing.Any]):
+            def __init__(self, initial: dict[str, typing.Any]) -> None:
+                super().__init__(initial)
+                self.copy_calls = 0
+                self.keys_calls = 0
+
+            def copy(self) -> dict[str, typing.Any]:
+                self.copy_calls += 1
+                return super().copy()
+
+            def keys(self) -> typing.Any:
+                self.keys_calls += 1
+                return super().keys()
+
+        minimal_context = TrackingContext(
+            {"scheme": "HTTPS", "host": "API.EXAMPLE.COM", "port": 443}
+        )
+        rich_context = TrackingContext(
+            {
+                "scheme": "HTTPS",
+                "host": "FE80::1%ethA",
+                "port": 443,
+                "headers": {"User-Agent": "agent/1"},
+                "_proxy_headers": {"Proxy-Authorization": "Basic abc"},
+                "_socks_options": {"socks_version": "5"},
+                "socket_options": [(1, 2, 3)],
+                "blocksize": None,
+            }
+        )
+        rich_snapshot = dict(rich_context)
+
+        minimal_key = _default_key_normalizer(PoolKey, minimal_context)
+        rich_key = _default_key_normalizer(PoolKey, rich_context)
+
+        assert minimal_key.key_scheme == "https", "expected lowercased scheme"
+        assert minimal_key.key_host == "api.example.com", "expected lowercased host"
+        assert minimal_key.key_port == 443, "expected preserved port"
+        assert (
+            minimal_key.key_blocksize == _DEFAULT_BLOCKSIZE
+        ), "expected default blocksize"
+        assert (
+            minimal_context.copy_calls == 0
+        ), "expected 0 dict copies on 3-key fast path"
+        assert (
+            minimal_context.keys_calls == 0
+        ), "expected 0 keys() calls on 3-key fast path"
+        assert rich_key.key_host == "fe80::1%ethA", "expected preserved IPv6 zone case"
+        assert rich_key.key_headers == frozenset({("User-Agent", "agent/1")})
+        assert rich_key.key__proxy_headers == frozenset(
+            {("Proxy-Authorization", "Basic abc")}
+        )
+        assert rich_key.key__socks_options == frozenset({("socks_version", "5")})
+        assert isinstance(rich_key.key_socket_options, tuple)
+        assert list(rich_key.key_socket_options) == [(1, 2, 3)]
+        assert rich_key.key_blocksize == _DEFAULT_BLOCKSIZE
+        assert dict(rich_context) == rich_snapshot, "expected caller context unmutated"
+        assert (
+            rich_context.copy_calls == 0
+        ), "expected 0 dict copies on PoolKey fast path"
+        assert (
+            rich_context.keys_calls == 0
+        ), "expected 0 keys() calls on PoolKey fast path"
+
+    def test_default_key_normalizer_handles_edge_cases_and_fallbacks(self) -> None:
+        class CustomPoolKey(typing.NamedTuple):
+            key_scheme: str
+            key_host: str
+            key_port: int | None
+            key_headers: frozenset[tuple[str, str]] | None
+            key__proxy_headers: frozenset[tuple[str, str]] | None
+            key__socks_options: frozenset[tuple[str, str]] | None
+            key_socket_options: tuple[typing.Any, ...] | None
+            key_blocksize: int | None
+
+        two_key = _default_key_normalizer(
+            PoolKey, {"scheme": "HTTP", "host": "Host%Foo"}
+        )
+        three_no_port = _default_key_normalizer(
+            PoolKey,
+            {"scheme": "http", "host": "example.com", "blocksize": 0},
+        )
+        custom_default_bs = _default_key_normalizer(
+            typing.cast(type[PoolKey], CustomPoolKey),
+            {
+                "scheme": "HTTPS",
+                "host": "FE80::1%ethB",
+                "headers": {"A": "1"},
+                "_proxy_headers": None,
+                "socket_options": [(1, 2, 3)],
+            },
+        )
+        custom_explicit_bs = _default_key_normalizer(
+            typing.cast(type[PoolKey], CustomPoolKey),
+            {
+                "scheme": "http",
+                "host": "example.com",
+                "port": 8080,
+                "blocksize": 8192,
+            },
+        )
+
+        assert (
+            two_key.key_host == "host%foo"
+        ), "expected non-IPv6 percent host lowercased"
+        assert two_key.key_port is None, "expected omitted port to default to None"
+        assert (
+            three_no_port.key_port is None
+        ), "expected 3-key context without port handled"
+        assert (
+            three_no_port.key_blocksize == 0
+        ), "expected explicit 0 blocksize preserved"
+        assert isinstance(custom_default_bs, CustomPoolKey)
+        assert custom_default_bs.key_host == "fe80::1%ethB"
+        assert custom_default_bs.key_headers == frozenset({("A", "1")})
+        assert custom_default_bs.key_socket_options == ((1, 2, 3),)
+        assert custom_default_bs.key_blocksize == _DEFAULT_BLOCKSIZE
+        assert custom_explicit_bs.key_blocksize == 8192
+
+        with pytest.raises(TypeError, match="unexpected keyword argument"):
+            _default_key_normalizer(
+                PoolKey,
+                {"scheme": "http", "host": "example.com", "unknown_option": True},
+            )
+
+    def test_connection_from_pool_key_bypasses_pools_get(self) -> None:
+        class TrackingPools(RecentlyUsedContainer[PoolKey, HTTPConnectionPool]):
+            def __init__(self, maxsize: int) -> None:
+                super().__init__(maxsize)
+                self.get_calls = 0
+
+            def get(self, key: PoolKey, default: typing.Any = None) -> typing.Any:
+                self.get_calls += 1
+                return super().get(key, default)
+
+        manager = PoolManager(num_pools=4)
+        tracking_pools = TrackingPools(maxsize=4)
+        manager.pools = tracking_pools
+
+        first_pool = manager.connection_from_host("example.com", 443, scheme="https")
+        second_pool = manager.connection_from_host("example.com", 443, scheme="https")
+
+        assert first_pool is second_pool, "expected cached connection pool reuse"
+        assert (
+            tracking_pools.get_calls == 0
+        ), f"expected 0 pools.get() calls, got {tracking_pools.get_calls}"
