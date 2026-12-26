@@ -351,97 +351,106 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
         while not until():
             if self._protocol_error:
                 raise ConnectionError("An unrecoverable error has occurred")
-            # TODO: Arbitrary read value.
-            if received_data := self.conn.sock.recv(65535):
-                with self._h2_conn as h2_conn:
-                    try:
-                        events = h2_conn.receive_data(received_data)
-                    except h2.exceptions.ProtocolError:
-                        self._protocol_error = True
-                        raise ConnectionError("An unrecoverable error has occurred")
-                    for event in events:
-                        if isinstance(event, h2.events.ConnectionTerminated):
-                            self._goaway_received = True
-                        elif isinstance(event, h2.events.ResponseReceived):
-                            if event.stream_id in self._stream_data:
-                                status = None
-                                headers = HTTPHeaderDict()
-                                for header, value in event.headers:
-                                    if header == b":status":
-                                        status = int(value.decode())
-                                    else:
-                                        headers.add(
-                                            header.decode("ascii"),
-                                            value.decode("ascii"),
-                                        )
-                                if not status:  # Defensive:
-                                    raise ConnectionError("Missing response status")
-                                self._stream_data[event.stream_id].status = status
-                                self._stream_data[event.stream_id].response_headers = (
-                                    headers
-                                )
-                        elif isinstance(event, h2.events.DataReceived):
-                            if event.flow_controlled_length > 0:
-                                # release the amount read back to the connection window
-                                # also release padding bytes to the stream window
-                                # note that the data bytes will be released to the stream when they are read
-                                try:
-                                    h2_conn.increment_flow_control_window(
-                                        event.flow_controlled_length, None
-                                    )
-                                    if event.flow_controlled_length > len(event.data):
-                                        h2_conn.increment_flow_control_window(
-                                            event.flow_controlled_length
-                                            - len(event.data),
-                                            event.stream_id,
-                                        )
-                                except h2.exceptions.StreamClosedError:  # Defensive:
-                                    pass
-                            if event.stream_id in self._stream_data:
-                                self._stream_data[event.stream_id].response_buffer.put(
-                                    event.data
-                                )
-                            else:  # Defensive:
-                                # release this buffer, since we aren't going to use it
-                                try:
-                                    h2_conn.increment_flow_control_window(
-                                        len(event.data), event.stream_id
-                                    )
-                                except h2.exceptions.StreamClosedError:  # Defensive:
-                                    pass
-                        elif isinstance(event, h2.events.StreamReset):
-                            if event.stream_id in self._stream_data:
-                                if event.error_code != h2.errors.ErrorCodes.NO_ERROR:
+            with self._receive_lock:
+                if received_data := self.conn.sock.recv(65535):
+                    with self._h2_conn as h2_conn:
+                        try:
+                            events = h2_conn.receive_data(received_data)
+                        except h2.exceptions.ProtocolError:
+                            self._protocol_error = True
+                            raise ConnectionError("An unrecoverable error has occurred")
+                        for event in events:
+                            if isinstance(event, h2.events.ConnectionTerminated):
+                                self._goaway_received = True
+                            elif isinstance(event, h2.events.ResponseReceived):
+                                if event.stream_id in self._stream_data:
+                                    status = None
+                                    headers = HTTPHeaderDict()
+                                    for header, value in event.headers:
+                                        if header == b":status":
+                                            status = int(value.decode())
+                                        else:
+                                            headers.add(
+                                                header.decode("ascii"),
+                                                value.decode("ascii"),
+                                            )
+                                    if not status:  # Defensive:
+                                        raise ConnectionError("Missing response status")
+                                    self._stream_data[event.stream_id].status = status
                                     self._stream_data[
                                         event.stream_id
-                                    ].response_reset = True
-                                else:
-                                    self._stream_data[event.stream_id].request_reset = (
+                                    ].response_headers = headers
+                            elif isinstance(event, h2.events.DataReceived):
+                                if event.flow_controlled_length > 0:
+                                    # release the amount read back to the connection window
+                                    # also release padding bytes to the stream window
+                                    # data bytes will be released to the stream when they are read
+                                    try:
+                                        h2_conn.increment_flow_control_window(
+                                            event.flow_controlled_length, None
+                                        )
+                                        if event.flow_controlled_length > len(
+                                            event.data
+                                        ):
+                                            h2_conn.increment_flow_control_window(
+                                                event.flow_controlled_length
+                                                - len(event.data),
+                                                event.stream_id,
+                                            )
+                                    except (
+                                        h2.exceptions.StreamClosedError
+                                    ):  # Defensive:
+                                        pass
+                                if event.stream_id in self._stream_data:
+                                    self._stream_data[
+                                        event.stream_id
+                                    ].response_buffer.put(event.data)
+                                else:  # Defensive:
+                                    # release this buffer, since we aren't going to use it
+                                    try:
+                                        h2_conn.increment_flow_control_window(
+                                            len(event.data), event.stream_id
+                                        )
+                                    except (
+                                        h2.exceptions.StreamClosedError
+                                    ):  # Defensive:
+                                        pass
+                            elif isinstance(event, h2.events.StreamReset):
+                                if event.stream_id in self._stream_data:
+                                    if (
+                                        event.error_code
+                                        != h2.errors.ErrorCodes.NO_ERROR
+                                    ):
+                                        self._stream_data[
+                                            event.stream_id
+                                        ].response_reset = True
+                                    else:
+                                        self._stream_data[
+                                            event.stream_id
+                                        ].request_reset = True
+                            elif isinstance(event, h2.events.StreamEnded):
+                                if event.stream_id in self._stream_data:
+                                    self._stream_data[event.stream_id].response_eof = (
                                         True
                                     )
-                        elif isinstance(event, h2.events.StreamEnded):
-                            if event.stream_id in self._stream_data:
-                                self._stream_data[event.stream_id].response_eof = True
-                    if data_to_send := h2_conn.data_to_send():
-                        self.conn.sock.sendall(data_to_send)
-            else:
-                raise ConnectionError("The connection was closed")
+                        if data_to_send := h2_conn.data_to_send():
+                            self.conn.sock.sendall(data_to_send)
+                else:
+                    raise ConnectionError("The connection was closed")
 
     def _wait_for_response(self, stream: Stream) -> None:
         """Process events until the given stream returned a response."""
         assert stream.stream_id in self._stream_data
         stream_data = self._stream_data[stream.stream_id]
-        with self._receive_lock:
-            self._receive(lambda: stream_data.status > 0 or stream_data.is_eof())
+        self._receive(lambda: stream_data.status > 0 or stream_data.is_eof())
 
     def _wait_for_data(self, stream: Stream) -> None:
         """Process events until the given stream has response data available."""
         assert stream.stream_id in self._stream_data
         stream_data = self._stream_data[stream.stream_id]
-        with self._receive_lock:
-            self._receive(
-                lambda: len(stream_data.response_buffer) > 0 or stream_data.is_eof()
-            )
+        self._receive(
+            lambda: len(stream_data.response_buffer) > 0 or stream_data.is_eof()
+        )
 
     def _wait_for_flow_control(self, stream: Stream) -> int:
         """Process events until the given stream's flow control window is
@@ -467,9 +476,8 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
                     )
                 )
 
-        with self._receive_lock:
-            self._receive(can_write)
-            return window_size
+        self._receive(can_write)
+        return window_size
 
     def getresponse(self, stream: Stream | None = None) -> HTTPResponse:
         if stream is None:  # Defensive:
