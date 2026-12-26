@@ -598,16 +598,18 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
         data = b""
         while len(stream_data.response_buffer) > 0 or not stream_data.is_eof():
             new_data = b""
-            if n > 0:
-                need = n - len(data)
-                if need > 0 and len(stream_data.response_buffer) > 0:
-                    new_data = stream_data.response_buffer.get(need)
-            else:
-                new_data += stream_data.response_buffer.get_all()
-            data += new_data
-            # release the amount of bytes consumed to the stream's flow control window
-            if len(new_data) > 0:
-                with self._h2_conn as h2_conn:
+            # The reader thread adds data to the buffer under this lock.
+            with self._h2_conn as h2_conn:
+                if n > 0:
+                    need = n - len(data)
+                    if need > 0 and len(stream_data.response_buffer) > 0:
+                        new_data = stream_data.response_buffer.get(need)
+                else:
+                    new_data += stream_data.response_buffer.get_all()
+                data += new_data
+                # release the amount of bytes consumed to the stream's
+                # flow control window
+                if len(new_data) > 0:
                     try:
                         h2_conn.increment_flow_control_window(
                             len(new_data), stream.stream_id
@@ -620,7 +622,8 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
                 break  # we have what we need
             self._wait_for_data(stream)
         if n == 0:
-            data += stream_data.response_buffer.get_all()
+            with self._h2_conn:
+                data += stream_data.response_buffer.get_all()
         if stream_data.response_reset:
             if n == 0 or len(data) < n:
                 raise StreamError("The stream was reset")
@@ -676,10 +679,12 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
             except Exception:
                 pass
 
-        if stream in self._stream_data:
-            del self._stream_data[stream]
-        if stream.stream_id in self._stream_data:
-            del self._stream_data[stream.stream_id]
+            # Delete under the lock because the reader thread may be
+            # using the data.
+            if stream in self._stream_data:
+                del self._stream_data[stream]
+            if stream.stream_id in self._stream_data:
+                del self._stream_data[stream.stream_id]
         stream.stream_id = None
 
 
