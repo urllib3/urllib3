@@ -112,8 +112,11 @@ class HTTP2StreamData:
     response_eof: bool = field(default=False)
 
     def is_eof(self) -> bool:
-        return len(self.response_buffer) == 0 and (
-            self.response_eof or self.response_reset
+        return (
+            # Check the flags first because the reader sets them after
+            # adding the last data.
+            (self.response_eof or self.response_reset)
+            and len(self.response_buffer) == 0
         )
 
 
@@ -388,10 +391,12 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
                                             )
                                     if not status:  # Defensive:
                                         raise ConnectionError("Missing response status")
-                                    self._stream_data[event.stream_id].status = status
                                     self._stream_data[
                                         event.stream_id
                                     ].response_headers = headers
+                                    # Set the status last because waiting
+                                    # threads check it without this lock.
+                                    self._stream_data[event.stream_id].status = status
                             elif isinstance(event, h2.events.DataReceived):
                                 if event.flow_controlled_length > 0:
                                     # release the amount read back to the connection window
@@ -627,7 +632,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
         if stream_data.response_reset:
             if n == 0 or len(data) < n:
                 raise StreamError("The stream was reset")
-        if len(stream_data.response_buffer) == 0 and stream_data.response_eof:
+        if stream_data.response_eof and len(stream_data.response_buffer) == 0:
             # we just read the last of the response, so we can close the stream
             self.close_stream(stream)
         return data
@@ -768,8 +773,8 @@ class HTTP2Response(HTTPResponse):
             return
 
         while (
-            len(self._stream_data.response_buffer) > 0
-            or not self._stream_data.response_eof
+            not self._stream_data.response_eof
+            or len(self._stream_data.response_buffer) > 0
             or len(self._decoded_buffer) > 0
             or (self._decoder and self._decoder.has_unconsumed_tail)
         ):
