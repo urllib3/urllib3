@@ -123,6 +123,14 @@ a file-like object. This allows you to do buffering:
     print(resp.read(4))
     # b"\x88\x1f\x8b\xe5"
 
+.. warning::
+
+    :class:`~response.HTTPResponse` inherits from :class:`io.IOBase`, so it is
+    iterable. Iterating over a response calls ``readline()``, which reads one
+    byte at a time and is very slow for large responses. Use
+    :meth:`~response.HTTPResponse.stream` or ``read()`` with an explicit size
+    instead.
+
 Calls to :meth:`~response.HTTPResponse.read()` will block until more response
 data is available.
 
