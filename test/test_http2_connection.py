@@ -1,11 +1,18 @@
 from __future__ import annotations
 
+import contextlib
 import socket
+import threading
 import typing
+from concurrent.futures import ThreadPoolExecutor
+from test import LONG_TIMEOUT
 from unittest import mock
 
+import h2.config
+import h2.connection
 import h2.events
 import h2.exceptions
+import h2.settings
 import pytest
 from h2.errors import ErrorCodes
 
@@ -24,6 +31,64 @@ from urllib3.http2.connection import (
 )
 
 # [1] https://httpwg.org/specs/rfc9113.html#n-field-validity
+
+
+class _H2Pair(typing.NamedTuple):
+    """
+    A client connection and the HTTP/2 server on the other end of its
+    socket.
+    """
+
+    conn: HTTPConnection
+    server: h2.connection.H2Connection
+    server_sock: socket.socket
+    executor: ThreadPoolExecutor
+
+    def flush(self) -> None:
+        self.server_sock.sendall(self.server.data_to_send())
+
+    def serve_until(self, event_type: type[h2.events.Event]) -> list[h2.events.Event]:
+        """
+        Run the server side until it receives an event of the given type.
+        """
+        events: list[h2.events.Event] = []
+        while not any(isinstance(event, event_type) for event in events):
+            received = self.server_sock.recv(65535)
+            assert received, "the client closed the connection"
+            for event in self.server.receive_data(received):
+                events.append(event)
+                if isinstance(event, h2.events.DataReceived) and event.data:
+                    self.server.increment_flow_control_window(
+                        len(event.data), event.stream_id
+                    )
+            self.flush()
+        return events
+
+
+@pytest.fixture
+def h2_pair() -> typing.Generator[_H2Pair]:
+    """
+    For tests that need real sockets because patching is not enough.
+    For example, when a thread must block in ``recv()``.
+    """
+    client_sock, server_sock = socket.socketpair()
+    server_sock.settimeout(LONG_TIMEOUT)
+    server = h2.connection.H2Connection(
+        config=h2.config.H2Configuration(client_side=False)
+    )
+    conn = HTTPConnection("localhost", http1=False, http2=True, timeout=LONG_TIMEOUT)
+    conn.sock = client_sock
+
+    # The server socket closes first, so client threads don't hang if a
+    # test fails.
+    with (
+        contextlib.closing(client_sock),
+        ThreadPoolExecutor() as executor,
+        contextlib.closing(server_sock),
+    ):
+        conn._protocol_helper.connect()
+        server.initiate_connection()
+        yield _H2Pair(conn, server, server_sock, executor)
 
 
 class TestHTTP2Connection:
@@ -885,3 +950,69 @@ class TestHTTP2Connection:
         assert resp.status == 413
         assert resp.data == b"too large"
         conn._protocol_helper._h2_conn._obj.send_data.assert_not_called()  # type: ignore[attr-defined]
+
+    # With a 1 byte window, the upload needs window updates that are
+    # read by the GET thread.
+    @pytest.mark.parametrize("initial_window_size", [65535, 1])
+    def test_concurrent_post_while_response_is_pending(
+        self, h2_pair: _H2Pair, initial_window_size: int
+    ) -> None:
+        conn, server, _, executor = h2_pair
+        server.update_settings(
+            {h2.settings.SettingCodes.INITIAL_WINDOW_SIZE: initial_window_size}
+        )
+        get_stream = conn.request("GET", "/")
+        h2_pair.serve_until(h2.events.RequestReceived)
+        get_response = executor.submit(conn.getresponse, stream=get_stream)
+        # The ACK shows that the GET thread is reading the socket.
+        h2_pair.serve_until(h2.events.SettingsAcknowledged)
+
+        post_request = executor.submit(conn.request, "POST", "/", body=b"body")
+        events = h2_pair.serve_until(h2.events.StreamEnded)
+        body = b"".join(
+            event.data for event in events if isinstance(event, h2.events.DataReceived)
+        )
+        assert body == b"body"
+        assert not get_response.done()
+
+        post_response = executor.submit(
+            conn.getresponse, stream=post_request.result(timeout=LONG_TIMEOUT)
+        )
+        server.send_headers(3, [(b":status", b"201")], end_stream=True)
+        h2_pair.flush()
+        assert post_response.result(timeout=LONG_TIMEOUT).status == 201
+        assert not get_response.done()
+
+        server.send_headers(1, [(b":status", b"200")], end_stream=True)
+        h2_pair.flush()
+        assert get_response.result(timeout=LONG_TIMEOUT).status == 200
+
+    def test_concurrent_responses_received_in_one_read(self, h2_pair: _H2Pair) -> None:
+        conn, server, _, executor = h2_pair
+        first_stream = conn.request("GET", "/")
+        h2_pair.serve_until(h2.events.RequestReceived)
+        second_stream = conn.request("GET", "/")
+        h2_pair.serve_until(h2.events.RequestReceived)
+
+        first_response = executor.submit(conn.getresponse, stream=first_stream)
+        h2_pair.serve_until(h2.events.SettingsAcknowledged)
+
+        condition = conn._protocol_helper._receive_condition  # type: ignore[attr-defined]
+        wait = condition.wait
+        waiting = threading.Event()
+
+        # The responses must arrive while the second thread is waiting.
+        def signal_and_wait() -> None:
+            waiting.set()
+            wait()
+
+        condition.wait = signal_and_wait
+        second_response = executor.submit(conn.getresponse, stream=second_stream)
+        assert waiting.wait(timeout=LONG_TIMEOUT)
+
+        server.send_headers(1, [(b":status", b"200")], end_stream=True)
+        server.send_headers(3, [(b":status", b"201")], end_stream=True)
+        h2_pair.flush()
+
+        assert first_response.result(timeout=LONG_TIMEOUT).status == 200
+        assert second_response.result(timeout=LONG_TIMEOUT).status == 201

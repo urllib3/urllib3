@@ -141,10 +141,12 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
         # the h2 connection object
         self._h2_conn = self._new_h2_conn()
 
-        # the _receive() method is treated as a critical section; only one thread
-        # can be on it at any given time, with any events and data that are not
-        # of interest to that thread being stored in the _stream_data dictionary
-        self._receive_lock = threading.RLock()
+        # Only one thread at a time reads from the socket and stores
+        # events and data in the _stream_data dictionary.
+        # The condition is notified after each read, so waiting threads
+        # can check if they can continue.
+        self._receive_condition = threading.Condition()
+        self._receiving: bool = False
 
         # the _stream_data dict holds state and data buffers for active streams
         self._stream_data: dict[Stream | int, HTTP2StreamData] = {}
@@ -347,11 +349,21 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
         caller triggers. Any data events for any streams that are received are
         cached. A connection that is terminated by the server raises a
         ``ConnectionError``.
+
+        If another thread is already reading from the socket, wait for its read
+        to finish and check ``until`` again.
         """
-        while not until():
-            if self._protocol_error:
-                raise ConnectionError("An unrecoverable error has occurred")
-            with self._receive_lock:
+        while True:
+            with self._receive_condition:
+                if until():
+                    return
+                if self._receiving:
+                    self._receive_condition.wait()
+                    continue
+                self._receiving = True
+            try:
+                if self._protocol_error:
+                    raise ConnectionError("An unrecoverable error has occurred")
                 if received_data := self.conn.sock.recv(65535):
                     with self._h2_conn as h2_conn:
                         try:
@@ -437,6 +449,10 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
                             self.conn.sock.sendall(data_to_send)
                 else:
                     raise ConnectionError("The connection was closed")
+            finally:
+                with self._receive_condition:
+                    self._receiving = False
+                    self._receive_condition.notify_all()
 
     def _wait_for_response(self, stream: Stream) -> None:
         """Process events until the given stream returned a response."""
