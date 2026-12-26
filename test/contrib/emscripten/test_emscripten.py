@@ -677,6 +677,54 @@ def test_upload(
     )
 
 
+def test_request_body_types(
+    selenium_coverage: typing.Any, testserver_http: PyodideServerInfo
+) -> None:
+    @run_in_pyodide  # type: ignore[untyped-decorator]
+    def pyodide_test(selenium_coverage, host: str, port: int) -> None:  # type: ignore[no-untyped-def]
+        import io
+        import tempfile
+
+        import pytest
+
+        from urllib3 import HTTPConnectionPool
+
+        expected = "héllo wörld".encode()
+        partially_read = io.BytesIO(b"skipped" + expected)
+        partially_read.seek(len(b"skipped"))
+
+        with (
+            tempfile.TemporaryFile() as file,
+            HTTPConnectionPool(host, port) as pool,
+        ):
+            file.write(expected)
+            file.seek(0)
+
+            for body in (
+                expected,
+                expected.decode(),
+                bytearray(expected),
+                memoryview(expected),
+                file,
+                partially_read,
+                io.StringIO(expected.decode()),
+                [expected[:5], b"", expected[5:]],
+                (char for char in expected.decode()),
+            ):
+                r = pool.request("POST", "/echo_json", body=body)
+                assert r.data == expected, type(body)
+
+            r = pool.request("POST", "/echo_json", body=io.BytesIO())
+            assert r.data == b""
+
+            with pytest.raises(TypeError, match="'body' must be a bytes-like object"):
+                pool.request("POST", "/echo_json", body=object())  # type: ignore[arg-type]
+
+    pyodide_test(
+        selenium_coverage, testserver_http.http_host, testserver_http.http_port
+    )
+
+
 @pytest.mark.without_jspi
 @pytest.mark.in_webbrowser
 def test_streaming_not_ready_in_browser(

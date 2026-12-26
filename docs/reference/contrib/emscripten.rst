@@ -67,6 +67,7 @@ Features which are usable with Emscripten support are:
 * Streaming (with Web Workers and Cross-Origin Isolation)
 * Redirects (urllib3 controls redirects in Node.js but not in browsers where behavior is determined by runtime)
 * Decompressing response bodies
+* Request bodies from file-like objects and iterables (read into memory before sending)
 
 Features which don't work with Emscripten:
 
