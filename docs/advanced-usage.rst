@@ -56,6 +56,43 @@ Any new requests will block until a connection is available from the pool.
 This is a great way to prevent flooding a host with too many connections in
 multi-threaded applications.
 
+.. _auth:
+
+Authentication
+--------------
+
+urllib3 does not have a pluggable authentication handler API. Credentials are
+sent as request headers, and :func:`~urllib3.util.make_headers` builds the
+standard headers for you:
+
+.. code-block:: python
+
+    import urllib3
+
+    headers = urllib3.make_headers(basic_auth="user:password")
+    resp = urllib3.request(
+        "GET", "https://example.com/private", headers=headers
+    )
+
+For schemes that are not covered by ``make_headers``, such as bearer tokens,
+set the ``Authorization`` header directly:
+
+.. code-block:: python
+
+    headers = {"Authorization": f"Bearer {token}"}
+    resp = urllib3.request(
+        "GET", "https://example.com/private", headers=headers
+    )
+
+If the credentials need to be refreshed, build the header immediately before
+each request and pass it in, or pass a default ``headers`` mapping to
+:class:`~poolmanager.PoolManager`.
+
+.. warning::
+
+    Basic authentication only encodes the credentials, it does not encrypt
+    them. Always use HTTPS when sending credentials.
+
 .. _stream:
 .. _streaming_and_io:
 
