@@ -518,10 +518,14 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
                     break
             with self._h2_conn as h2_conn:
                 chunk = data[:window_size]
-                data = data[window_size:]
-                h2_conn.send_data(stream.stream_id, chunk, end_stream=False)
+                try:
+                    h2_conn.send_data(stream.stream_id, chunk, end_stream=False)
+                except h2.exceptions.FlowControlError:  # Defensive:
+                    # we will try again on the next iteration
+                    continue
                 if data_to_send := h2_conn.data_to_send():
                     self.conn.sock.sendall(data_to_send)
+                data = data[window_size:]
 
     def send(self, data: typing.Any, stream: Stream | None = None) -> bool:
         if stream is None:
