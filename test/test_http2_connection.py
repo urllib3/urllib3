@@ -30,6 +30,10 @@ from urllib3.http2.connection import (
     _is_legal_header_name,
 )
 
+_DEFAULT_SETTINGS = h2.settings.Settings()
+INITIAL_WINDOW_SIZE = _DEFAULT_SETTINGS.initial_window_size
+MAX_FRAME_SIZE = _DEFAULT_SETTINGS.max_frame_size
+
 # [1] https://httpwg.org/specs/rfc9113.html#n-field-validity
 
 
@@ -452,7 +456,22 @@ class TestHTTP2Connection:
             end_stream=True,
         )
 
-    def test_request_POST(self) -> None:
+    @pytest.mark.parametrize(
+        "window_size, body, chunks",
+        [
+            pytest.param(INITIAL_WINDOW_SIZE, b"foo", [b"foo"], id="not split"),
+            pytest.param(2, b"foo", [b"fo", b"o"], id="split by window"),
+            pytest.param(
+                INITIAL_WINDOW_SIZE,
+                b"x" * (MAX_FRAME_SIZE + 1),
+                [b"x" * MAX_FRAME_SIZE, b"x"],
+                id="split by frame size",
+            ),
+        ],
+    )
+    def test_request_POST(
+        self, window_size: int, body: bytes, chunks: list[bytes]
+    ) -> None:
         conn = HTTPSConnection("example.com", http1=False, http2=True)
         conn.sock = mock.MagicMock(
             sendall=mock.Mock(return_value=None),
@@ -461,7 +480,7 @@ class TestHTTP2Connection:
         data_to_send = conn._protocol_helper._h2_conn._obj.data_to_send = mock.Mock(return_value=b"foo")  # type: ignore[attr-defined]
         send_headers = conn._protocol_helper._h2_conn._obj.send_headers = mock.Mock(return_value=None)  # type: ignore[attr-defined]
         send_data = conn._protocol_helper._h2_conn._obj.send_data = mock.Mock(return_value=None)  # type: ignore[attr-defined]
-        local_flow_control_window = conn._protocol_helper._h2_conn._obj.local_flow_control_window = mock.Mock(return_value=2)  # type: ignore[attr-defined]
+        local_flow_control_window = conn._protocol_helper._h2_conn._obj.local_flow_control_window = mock.Mock(return_value=window_size)  # type: ignore[attr-defined]
         conn._protocol_helper._h2_conn._obj.get_next_available_stream_id = mock.Mock(return_value=1)  # type: ignore[attr-defined]
         end_stream = conn._protocol_helper._h2_conn._obj.end_stream = mock.Mock(return_value=None)  # type: ignore[attr-defined]
         close_connection = conn._protocol_helper._h2_conn._obj.close_connection = mock.Mock(  # type: ignore[attr-defined]
@@ -469,7 +488,7 @@ class TestHTTP2Connection:
         )
         conn._protocol_helper._process_pending_events = mock.Mock()  # type: ignore[attr-defined]
 
-        conn.request("POST", "/", body=b"foo")
+        conn.request("POST", "/", body=body)
         conn.close()
 
         data_to_send.assert_called_with()
@@ -485,8 +504,9 @@ class TestHTTP2Connection:
             ],
             end_stream=False,
         )
-        send_data.assert_any_call(1, b"fo", end_stream=False)
-        send_data.assert_called_with(1, b"o", end_stream=False)
+        assert send_data.call_args_list == [
+            mock.call(1, chunk, end_stream=False) for chunk in chunks
+        ]
         local_flow_control_window.assert_called_with(1)
         end_stream.assert_called_with(1)
         close_connection.assert_called_with()

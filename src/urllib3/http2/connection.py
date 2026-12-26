@@ -527,9 +527,10 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
     def _write_with_flow_control(self, data: bytes, stream: Stream) -> None:
         if not stream.stream_id:  # Defensive:
             raise ConnectionError("Must call `request` to create a stream")
-        while data:
-            window_size = self._wait_for_flow_control(stream)
-            if window_size == 0:
+        # A view avoids copying the rest of the data after each batch.
+        view = memoryview(data)
+        while view:
+            if self._wait_for_flow_control(stream) <= 0:
                 # this happens when the stream is reset by the server
                 if self._stream_data[stream].response_reset:
                     # the server halted the stream and will not be sending a response
@@ -538,15 +539,25 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
                     # the server wants us to stop sending, but will send a response anyway
                     break
             with self._h2_conn as h2_conn:
-                chunk = data[:window_size]
-                try:
-                    h2_conn.send_data(stream.stream_id, chunk, end_stream=False)
-                except h2.exceptions.FlowControlError:  # Defensive:
-                    # we will try again on the next iteration
+                # Check again because the window may have changed.
+                window = h2_conn.local_flow_control_window(stream.stream_id)
+                if window <= 0:  # Defensive:
                     continue
+                # Respect the max outbound frame size, but batch a few
+                # frames to send fewer TLS records. The frame size is
+                # usually 16 KiB, and such a frame with its header takes
+                # two records, the second one very tiny.
+                frame_size = h2_conn.max_outbound_frame_size
+                batch = view[: min(window, 65536)]
+                for start in range(0, len(batch), frame_size):
+                    h2_conn.send_data(
+                        stream.stream_id,
+                        batch[start : start + frame_size],
+                        end_stream=False,
+                    )
+                view = view[len(batch) :]
                 if data_to_send := h2_conn.data_to_send():
                     self.conn.sock.sendall(data_to_send)
-                data = data[window_size:]
 
     def send(self, data: typing.Any, stream: Stream | None = None) -> bool:
         if stream is None:
