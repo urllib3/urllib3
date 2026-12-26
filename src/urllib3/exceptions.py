@@ -116,6 +116,10 @@ class HostChangedError(RequestError):
         super().__init__(pool, url, message)
         self.retries = retries
 
+    def __reduce__(self) -> _TYPE_REDUCE_RESULT:
+        # For pickling purposes.
+        return self.__class__, (None, self.url, self.retries)
+
 
 class TimeoutStateError(HTTPError):
     """Raised when passing an invalid state to a timeout"""

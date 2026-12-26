@@ -1,0 +1,1 @@
+Fixed ``HostChangedError`` losing its ``retries`` configuration when pickled or copied.
