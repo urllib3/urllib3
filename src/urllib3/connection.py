@@ -7,7 +7,6 @@ import os
 import re
 import socket
 import sys
-import threading
 import types
 import typing
 import warnings
@@ -963,7 +962,6 @@ class HTTPSConnection(HTTPConnection):
     ssl_minimum_version: int | None = None
     ssl_maximum_version: int | None = None
     assert_fingerprint: str | None = None
-    _connect_callback: typing.Callable[..., None] | None = None
 
     def __init__(
         self,
@@ -1029,7 +1027,6 @@ class HTTPSConnection(HTTPConnection):
             else:
                 cert_reqs = resolve_cert_reqs(None)
         self.cert_reqs = cert_reqs
-        self._connect_callback = None
 
     def set_cert(
         self,
@@ -1081,101 +1078,84 @@ class HTTPSConnection(HTTPConnection):
             # the target supports HTTP/2.
             target_supports_http2 = False
 
-        if self._connect_callback is not None:
-            self._connect_callback(
-                "before connect",
-                thread_id=threading.get_ident(),
-                target_supports_http2=target_supports_http2,
+        sock: socket.socket | ssl.SSLSocket
+        self.sock = sock = self._new_conn()
+        server_hostname: str = self.host
+        tls_in_tls = False
+
+        # Do we need to establish a tunnel?
+        if self.proxy_is_tunneling:
+            # We're tunneling to an HTTPS origin so need to do TLS-in-TLS.
+            if self._tunnel_scheme == "https":
+                # _connect_tls_proxy will verify and assign proxy_is_verified
+                self.sock = sock = self._connect_tls_proxy(self.host, sock)
+                tls_in_tls = True
+            elif self._tunnel_scheme == "http":
+                self.proxy_is_verified = False
+
+            # If we're tunneling it means we're connected to our proxy.
+            self._has_connected_to_proxy = True
+
+            self._tunnel()
+            # Override the host with the one we're requesting data from.
+            server_hostname = typing.cast(str, self._tunnel_host)
+
+        if self.server_hostname is not None:
+            server_hostname = self.server_hostname
+
+        is_time_off = datetime.date.today() < RECENT_DATE
+        if is_time_off:
+            warnings.warn(
+                (
+                    f"System time is way off (before {RECENT_DATE}). This will probably "
+                    "lead to SSL verification errors"
+                ),
+                SystemTimeWarning,
             )
 
-        try:
-            sock: socket.socket | ssl.SSLSocket
-            self.sock = sock = self._new_conn()
-            server_hostname: str = self.host
-            tls_in_tls = False
+        # Remove trailing '.' from fqdn hostnames to allow certificate validation
+        server_hostname_rm_dot = server_hostname.rstrip(".")
 
-            # Do we need to establish a tunnel?
-            if self.proxy_is_tunneling:
-                # We're tunneling to an HTTPS origin so need to do TLS-in-TLS.
-                if self._tunnel_scheme == "https":
-                    # _connect_tls_proxy will verify and assign proxy_is_verified
-                    self.sock = sock = self._connect_tls_proxy(self.host, sock)
-                    tls_in_tls = True
-                elif self._tunnel_scheme == "http":
-                    self.proxy_is_verified = False
+        alpn_protocols: list[str] = []
+        if self.http1:
+            alpn_protocols.append("http/1.1")
+        if self.http2:
+            alpn_protocols.append("h2")
 
-                # If we're tunneling it means we're connected to our proxy.
-                self._has_connected_to_proxy = True
-
-                self._tunnel()
-                # Override the host with the one we're requesting data from.
-                server_hostname = typing.cast(str, self._tunnel_host)
-
-            if self.server_hostname is not None:
-                server_hostname = self.server_hostname
-
-            is_time_off = datetime.date.today() < RECENT_DATE
-            if is_time_off:
-                warnings.warn(
-                    (
-                        f"System time is way off (before {RECENT_DATE}). This will probably "
-                        "lead to SSL verification errors"
-                    ),
-                    SystemTimeWarning,
-                )
-
-            # Remove trailing '.' from fqdn hostnames to allow certificate validation
-            server_hostname_rm_dot = server_hostname.rstrip(".")
-
-            alpn_protocols: list[str] = []
-            if self.http1:
-                alpn_protocols.append("http/1.1")
-            if self.http2:
-                alpn_protocols.append("h2")
-
-            # Forwarding proxies should use proxy SSL context for
-            # wrapping since that's the connection being established,
-            # whereas tunneling proxies should use the connection's SSL
-            # context.
-            # However, for backwards compatibility reasons, if the proxy
-            # is forwarding but no proxy SSL context is provided, we
-            # fall back to using the connection's SSL context until
-            # urllib3 v3.0. Appropriate warning is emitted in
-            # ``ProxyManager.__init__``.
-            wrapped_socket: ssl.SSLSocket | SSLTransport
-            if self.proxy_is_forwarding and self.proxy_config is not None:
-                wrapped_socket = self._connect_tls_proxy(self.host, sock)
-                is_verified = self.proxy_is_verified is True
-            else:
-                wrapped_socket, is_verified = _ssl_wrap_socket_and_match_hostname(
-                    sock=sock,
-                    cert_reqs=self.cert_reqs,
-                    ssl_version=self.ssl_version,
-                    ssl_minimum_version=self.ssl_minimum_version,
-                    ssl_maximum_version=self.ssl_maximum_version,
-                    ca_certs=self.ca_certs,
-                    ca_cert_dir=self.ca_cert_dir,
-                    ca_cert_data=self.ca_cert_data,
-                    cert_file=self.cert_file,
-                    key_file=self.key_file,
-                    key_password=self.key_password,
-                    server_hostname=server_hostname_rm_dot,
-                    ssl_context=self.ssl_context,
-                    tls_in_tls=tls_in_tls,
-                    assert_hostname=self.assert_hostname,
-                    assert_fingerprint=self.assert_fingerprint,
-                    alpn_protocols=alpn_protocols,
-                )
-            self.sock = wrapped_socket
-
-        except BaseException:
-            if self._connect_callback is not None:
-                self._connect_callback(
-                    "after connect failure",
-                    thread_id=threading.get_ident(),
-                    target_supports_http2=target_supports_http2,
-                )
-            raise
+        # Forwarding proxies should use proxy SSL context for
+        # wrapping since that's the connection being established,
+        # whereas tunneling proxies should use the connection's SSL
+        # context.
+        # However, for backwards compatibility reasons, if the proxy
+        # is forwarding but no proxy SSL context is provided, we
+        # fall back to using the connection's SSL context until
+        # urllib3 v3.0. Appropriate warning is emitted in
+        # ``ProxyManager.__init__``.
+        wrapped_socket: ssl.SSLSocket | SSLTransport
+        if self.proxy_is_forwarding and self.proxy_config is not None:
+            wrapped_socket = self._connect_tls_proxy(self.host, sock)
+            is_verified = self.proxy_is_verified is True
+        else:
+            wrapped_socket, is_verified = _ssl_wrap_socket_and_match_hostname(
+                sock=sock,
+                cert_reqs=self.cert_reqs,
+                ssl_version=self.ssl_version,
+                ssl_minimum_version=self.ssl_minimum_version,
+                ssl_maximum_version=self.ssl_maximum_version,
+                ca_certs=self.ca_certs,
+                ca_cert_dir=self.ca_cert_dir,
+                ca_cert_data=self.ca_cert_data,
+                cert_file=self.cert_file,
+                key_file=self.key_file,
+                key_password=self.key_password,
+                server_hostname=server_hostname_rm_dot,
+                ssl_context=self.ssl_context,
+                tls_in_tls=tls_in_tls,
+                assert_hostname=self.assert_hostname,
+                assert_fingerprint=self.assert_fingerprint,
+                alpn_protocols=alpn_protocols,
+            )
+        self.sock = wrapped_socket
 
         target_supports_http2 = wrapped_socket.selected_alpn_protocol() == "h2"
 
