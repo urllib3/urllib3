@@ -2310,7 +2310,13 @@ class TestResponse:
         assert resp.readlines(3) == [b"dddd\n"]
         assert resp.readlines(3) == []
 
-    def test_readlines_with_hint_chunked(self) -> None:
+    @pytest.mark.parametrize(
+        "second_read", ("readlines", "stream", "iter", "read_chunked")
+    )
+    def test_readlines_with_hint_chunked(self, second_read: str) -> None:
+        # Both lines are in the same HTTP chunk. The hinted call reads
+        # through http.client, so whichever API reads the rest must not
+        # switch to urllib3's chunk reader partway through the chunk.
         wire = (
             b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
             b"8\r\na,b\n1,2\n\r\n0\r\n\r\n"
@@ -2326,7 +2332,29 @@ class TestResponse:
             preload_content=False,
         )
         assert resp.readlines(1) == [b"a,b\n"]
-        assert resp.readlines() == [b"1,2\n"]
+        if second_read == "readlines":
+            assert resp.readlines() == [b"1,2\n"]
+        elif second_read == "stream":
+            assert b"".join(resp.stream()) == b"1,2\n"
+        elif second_read == "iter":
+            assert b"".join(resp) == b"1,2\n"
+        else:
+            assert b"".join(resp.read_chunked()) == b"1,2\n"
+
+    def test_readlines_without_hint_uses_buffered_reads(self) -> None:
+        class CountingResponse(HTTPResponse):
+            read_calls = 0
+
+            def read(self, *args: typing.Any, **kwargs: typing.Any) -> bytes:
+                self.read_calls += 1
+                return super().read(*args, **kwargs)
+
+        resp = CountingResponse(
+            BytesIO(b"abcdefghij\n" * 10_000), preload_content=False
+        )
+        assert len(resp.readlines()) == 10_000
+        # Buffered iteration, not one read() per byte.
+        assert resp.read_calls < 100
 
     def test_non_timeout_ssl_error_on_read(self) -> None:
         mac_error = ssl.SSLError(
