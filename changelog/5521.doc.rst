@@ -1,0 +1,1 @@
+Added a Simplified Chinese translation of the contributing guide.
