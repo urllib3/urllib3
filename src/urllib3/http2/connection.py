@@ -170,6 +170,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
     def connect(self) -> None:
         with self._h2_conn as h2_conn:
             h2_conn.initiate_connection()
+            h2_conn.update_settings({h2.settings.SettingCodes.ENABLE_PUSH: 0})
             if data_to_send := h2_conn.data_to_send():
                 if self.conn.sock is None:  # Defensive:
                     self.conn.connect()
@@ -362,7 +363,11 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
                     return
                 if self._receiving:
                     self._receive_condition.wait()
-                    continue
+                    if until():
+                        return
+                    if self._receiving:
+                        # another thread is still receiving events, so we wait again
+                        continue
                 self._receiving = True
             try:
                 if self._protocol_error:
