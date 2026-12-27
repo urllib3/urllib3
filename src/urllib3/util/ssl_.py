@@ -5,8 +5,10 @@ import hmac
 import os
 import socket
 import sys
+import threading
 import typing
 import warnings
+import weakref
 from binascii import Error as BinasciiError
 from binascii import unhexlify
 
@@ -49,6 +51,12 @@ if typing.TYPE_CHECKING:
         subject: tuple[tuple[tuple[str, str], ...], ...]
         serialNumber: str
 
+
+# ALPN protocols that 'ssl_wrap_socket' has set on each context.
+_alpn_protocols_set: weakref.WeakKeyDictionary[ssl.SSLContext, list[str]] = (
+    weakref.WeakKeyDictionary()
+)
+_alpn_lock = threading.Lock()
 
 # Mapping from 'ssl.PROTOCOL_TLSX' to 'TLSVersion.X'
 _SSL_VERSION_TO_TLS_VERSION: dict[int, int] = {}
@@ -432,7 +440,12 @@ def ssl_wrap_socket(
         else:
             context.load_cert_chain(certfile, keyfile, key_password)
 
-    context.set_alpn_protocols(ALPN_PROTOCOLS)
+    # Setting the protocols again would free the list that another thread may be
+    # copying from a shared context: https://github.com/python/cpython/issues/141012
+    with _alpn_lock:
+        if _alpn_protocols_set.get(context) != ALPN_PROTOCOLS:
+            context.set_alpn_protocols(ALPN_PROTOCOLS)
+            _alpn_protocols_set[context] = ALPN_PROTOCOLS.copy()
 
     ssl_sock = _ssl_wrap_socket_impl(sock, context, tls_in_tls, server_hostname)
     return ssl_sock
