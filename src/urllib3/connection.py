@@ -23,7 +23,6 @@ if typing.TYPE_CHECKING:
     from .util.ssltransport import SSLTransport
 
 from ._collections import HTTPHeaderDict
-from .http2 import probe as http2_probe
 from .util.response import assert_header_parsing
 from .util.timeout import _DEFAULT_TIMEOUT, _TYPE_TIMEOUT, Timeout
 from .util.util import to_str
@@ -1074,29 +1073,12 @@ class HTTPSConnection(HTTPConnection):
         self.ca_cert_data = ca_cert_data
 
     def connect(self) -> None:
-        # Today we don't need to be doing this step before the /actual/ socket
-        # connection, however in the future we'll need to decide whether to
-        # create a new socket or re-use an existing "shared" socket as a part
-        # of the HTTP/2 handshake dance.
-        if self._tunnel_host is not None and self._tunnel_port is not None:
-            probe_http2_host = self._tunnel_host
-            probe_http2_port = self._tunnel_port
-        else:
-            probe_http2_host = self.host
-            probe_http2_port = self.port
-
-        # Check if the target origin supports HTTP/2.
-        # If the value comes back as 'None' it means that the current thread
-        # is probing for HTTP/2 support. Otherwise, we're waiting for another
-        # probe to complete, or we get a value right away.
-        target_supports_http2: bool | None
-        if self.http2 or "h2" in ssl_.ALPN_PROTOCOLS:
-            target_supports_http2 = http2_probe.acquire_and_get(
-                host=probe_http2_host, port=probe_http2_port
-            )
-        else:
+        # We will need to check if the target origin supports HTTP/2.
+        # We start with `None`, which means that we do not know yet.
+        target_supports_http2: bool | None = None
+        if not self.http2 and "h2" not in ssl_.ALPN_PROTOCOLS:
             # If HTTP/2 isn't going to be offered it doesn't matter if
-            # the target supports HTTP/2. Don't want to make a probe.
+            # the target supports HTTP/2.
             target_supports_http2 = False
 
         if self._connect_callback is not None:
@@ -1186,8 +1168,6 @@ class HTTPSConnection(HTTPConnection):
                 )
             self.sock = wrapped_socket
 
-        # If an error occurs during connection/handshake we may need to release
-        # our lock so another connection can probe the origin.
         except BaseException:
             if self._connect_callback is not None:
                 self._connect_callback(
@@ -1195,25 +1175,9 @@ class HTTPSConnection(HTTPConnection):
                     thread_id=threading.get_ident(),
                     target_supports_http2=target_supports_http2,
                 )
-
-            if target_supports_http2 is None:
-                http2_probe.set_and_release(
-                    host=probe_http2_host, port=probe_http2_port, supports_http2=None
-                )
-
             raise
 
-        # we report back to the HTTP/2 probe our result.
-        connection_supports_http2 = wrapped_socket.selected_alpn_protocol() == "h2"
-        if target_supports_http2 is None:
-            http2_probe.set_and_release(
-                host=probe_http2_host,
-                port=probe_http2_port,
-                supports_http2=connection_supports_http2,
-            )
-
-        # we prefer what we learned from the connection
-        target_supports_http2 = connection_supports_http2
+        target_supports_http2 = wrapped_socket.selected_alpn_protocol() == "h2"
 
         # Forwarding proxies can never have a verified target since
         # the proxy is the one doing the verification. Should instead

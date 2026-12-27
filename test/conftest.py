@@ -12,7 +12,6 @@ from unittest.mock import patch
 import pytest
 import trustme
 
-import urllib3.http2.probe as http2_probe
 from dummyserver.app import hypercorn_app
 from dummyserver.asgi_proxy import ProxyApp
 from dummyserver.hypercornserver import run_hypercorn_in_thread
@@ -396,12 +395,3 @@ def http_version(request: pytest.FixtureRequest) -> typing.Generator[str]:
     finally:
         urllib3_util.ALPN_PROTOCOLS = orig_ALPN_PROTOCOLS
         urllib3_util_ssl.ALPN_PROTOCOLS = orig_ALPN_PROTOCOLS
-
-
-@pytest.fixture(autouse=True, scope="function")
-def reset_http2_probe_cache() -> typing.Generator[None]:
-    # Always reset the HTTP/2 probe cache per test case.
-    try:
-        yield
-    finally:
-        http2_probe._reset()
