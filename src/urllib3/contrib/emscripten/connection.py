@@ -114,7 +114,7 @@ class EmscriptenHTTPConnection:
         request.set_body(body)
         if headers:
             for k, v in headers.items():
-                request.set_header(k, v)
+                request.add_header(k, v)
         self._response = None
         try:
             if not preload_content:

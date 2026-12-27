@@ -694,6 +694,28 @@ def test_streaming_not_ready_in_browser(
     )
 
 
+def test_repeated_request_headers(
+    selenium_coverage: typing.Any, testserver_http: PyodideServerInfo
+) -> None:
+    @run_in_pyodide  # type: ignore[untyped-decorator]
+    def pyodide_test(selenium_coverage, host: str, port: int) -> None:  # type: ignore[no-untyped-def]
+        from urllib3 import HTTPConnectionPool, HTTPHeaderDict
+
+        headers = HTTPHeaderDict()
+        headers.add("X-Tag", "first")
+        headers.add("x-tag", "second")
+        headers.add("X-Other", "only")
+        with HTTPConnectionPool(host, port) as pool:
+            r = pool.request("GET", "/headers", headers=headers)
+            received = {k.lower(): v for k, v in r.json().items()}
+            assert received["x-tag"] == "first, second"
+            assert received["x-other"] == "only"
+
+    pyodide_test(
+        selenium_coverage, testserver_http.http_host, testserver_http.http_port
+    )
+
+
 def test_requests_with_micropip(
     selenium_coverage: typing.Any,
     testserver_http: PyodideServerInfo,
