@@ -120,6 +120,13 @@ class DeflateDecoder(ContentDecoder):
             if decompressed:
                 self._first_try = False
                 self._first_try_data = b""
+            if len(self._first_try_data) > 65536:
+                self._first_try_data = b""
+                raise DecodeError(
+                    "Deflate decoder received more than 65536 bytes "
+                    "without producing output; refusing to buffer more "
+                    "data while detecting the deflate format."
+                )
             return decompressed
         # On failure, it falls back to RFC 1951 DEFLATE format.
         except zlib.error:
