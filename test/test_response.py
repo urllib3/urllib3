@@ -2491,7 +2491,6 @@ def test_deflate_decoder_caps_first_try_buffering() -> None:
     assert decoder._first_try is False
 
 
-
 def test_deflate_decoder_large_first_chunk_with_output() -> None:
     from urllib3.response import DeflateDecoder
 
