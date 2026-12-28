@@ -1377,6 +1377,47 @@ class TestProxyManager(SocketDummyServerTestCase):
             # OrderedDict/MultiDict).
             assert b"For The Proxy: YEAH!\r\n" in r.data
 
+    def test_proxy_defaults_do_not_duplicate_user_headers(self) -> None:
+        def echo_socket_handler(listener: socket.socket) -> None:
+            sock = listener.accept()[0]
+
+            buf = b""
+            while not buf.endswith(b"\r\n\r\n"):
+                buf += sock.recv(65536)
+
+            sock.send(
+                (
+                    "HTTP/1.1 200 OK\r\n"
+                    "Content-Type: text/plain\r\n"
+                    "Content-Length: %d\r\n"
+                    "\r\n"
+                    "%s" % (len(buf), buf.decode("utf-8"))
+                ).encode("utf-8")
+            )
+            sock.close()
+
+        self._start_server(echo_socket_handler)
+        base_url = f"http://{self.host}:{self.port}"
+
+        with proxy_from_url(base_url) as proxy:
+            r = proxy.request(
+                "GET",
+                "http://example.com/",
+                headers={"host": "attacker.example", "accept": "application/json"},
+            )
+
+        assert r.status == 200
+        sent = r.data.split(b"\r\n")
+        # RFC 9112, Section 3.2 lets a server reject a request carrying more
+        # than one Host field line, and a proxy and an origin can disagree on
+        # which of the two they route by.
+        assert [line for line in sent if line.lower().startswith(b"host:")] == [
+            b"host: attacker.example"
+        ]
+        assert [line for line in sent if line.lower().startswith(b"accept:")] == [
+            b"accept: application/json"
+        ]
+
     def test_retries(self) -> None:
         close_event = Event()
 
