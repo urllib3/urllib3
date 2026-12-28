@@ -121,6 +121,7 @@ class DeflateDecoder(ContentDecoder):
                 self._first_try = False
                 self._first_try_data = b""
             if len(self._first_try_data) > 65536:
+                self._first_try = False
                 self._first_try_data = b""
                 raise DecodeError(
                     "Deflate decoder received more than 65536 bytes "
