@@ -2488,6 +2488,8 @@ def test_deflate_decoder_caps_first_try_buffering() -> None:
     data = b"\x78\x9c" + b"\x00\x00\x00\xff\xff" * 20000
     with pytest.raises(DecodeError, match="65536"):
         decoder.decompress(data)
+    assert decoder._first_try is False
+
 
 
 def test_deflate_decoder_large_first_chunk_with_output() -> None:
