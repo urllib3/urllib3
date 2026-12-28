@@ -1,0 +1,6 @@
+Capped the amount of data ``DeflateDecoder`` buffers while detecting
+whether a stream is zlib or raw deflate at 65536 bytes, so a stream
+that produces no output cannot grow the buffer without limit.
+
+
+
