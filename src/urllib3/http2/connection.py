@@ -25,7 +25,7 @@ from ..connection import (
     Stream,
     _get_default_user_agent,
 )
-from ..exceptions import ConnectionError, IncompleteRead, StreamError
+from ..exceptions import ConnectionError, IncompleteRead, ProtocolError, StreamError
 from ..response import _READ_CHUNK_SIZE, BytesQueueBuffer, HTTPResponse
 from ..util import SKIP_HEADER, SKIPPABLE_HEADERS
 from ..util.util import to_str
@@ -371,14 +371,14 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
                 self._receiving = True
             try:
                 if self._protocol_error:
-                    raise ConnectionError("An unrecoverable error has occurred")
+                    raise ProtocolError("An unrecoverable error has occurred")
                 if received_data := self.conn.sock.recv(65535):
                     with self._h2_conn as h2_conn:
                         try:
                             events = h2_conn.receive_data(received_data)
                         except h2.exceptions.ProtocolError:
                             self._protocol_error = True
-                            raise ConnectionError("An unrecoverable error has occurred")
+                            raise ProtocolError("An unrecoverable error has occurred")
                         for event in events:
                             if isinstance(event, h2.events.ConnectionTerminated):
                                 self._goaway_received = True
