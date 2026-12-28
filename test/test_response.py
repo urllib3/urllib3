@@ -2476,3 +2476,24 @@ class MockSock:
     @classmethod
     def makefile(cls, *args: typing.Any, **kwargs: typing.Any) -> None:
         return
+
+
+def test_deflate_decoder_caps_first_try_buffering() -> None:
+    from urllib3.response import DeflateDecoder
+
+    decoder = DeflateDecoder()
+    # A zlib header followed by empty stored blocks decompresses to b""
+    # without error, so the data would otherwise be buffered without limit
+    # while detecting whether the stream is zlib or raw deflate.
+    data = b"\x78\x9c" + b"\x00\x00\x00\xff\xff" * 20000
+    with pytest.raises(DecodeError, match="65536"):
+        decoder.decompress(data)
+
+
+def test_deflate_decoder_large_first_chunk_with_output() -> None:
+    from urllib3.response import DeflateDecoder
+
+    compressor = zlib.compressobj(0)
+    data = compressor.compress(b"a" * 70000) + compressor.flush()
+    assert len(data) > 65536
+    assert DeflateDecoder().decompress(data) == b"a" * 70000
