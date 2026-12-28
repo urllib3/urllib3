@@ -1,0 +1,3 @@
+Fixed multipart file tuple type annotations to allow ``None`` as the filename,
+matching the runtime behavior of ``RequestField.from_tuples()``,
+``encode_multipart_formdata()``, and request ``fields`` parameters.
