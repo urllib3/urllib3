@@ -22,4 +22,3 @@
   * [ ]  Social media
   * [ ]  Discord
   * [ ]  Open Collective
-* [ ]  Check [Tidelift security maintenance plan](https://tidelift.com/lifter/package/pypi/urllib3/tasks/packages_have_maintenance_plans>) is still correct

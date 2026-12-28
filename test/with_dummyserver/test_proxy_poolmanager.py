@@ -364,6 +364,34 @@ class TestHTTPProxyManager(HypercornDummyProxyTestCase):
         "Cookie": "foo=bar",
     }
 
+    @pytest.mark.parametrize("proxy_attr", ["proxy_url", "https_proxy_url"])
+    def test_pool_downgrade_redirect_does_not_send_proxy_headers_to_origin(
+        self, proxy_attr: str
+    ) -> None:
+        proxy_headers = {
+            "Proxy-Authorization": "Basic proxy-secret",
+            "X-Proxy-Secret": "proxy-secret",
+        }
+        target = self.https_url.replace("https://", "http://", 1) + "/headers"
+        with proxy_from_url(
+            getattr(self, proxy_attr), proxy_headers=proxy_headers, ca_certs=DEFAULT_CA
+        ) as manager:
+            pool = manager.connection_from_url(self.https_url)
+            response = pool.urlopen(
+                "GET",
+                f"/redirect?target={target}&status=302%20Found",
+                headers={"X-Application": "keep"},
+                assert_same_host=False,
+                retries=1,
+            )
+
+            assert response.status == 200
+            assert pool.num_connections == 1
+            headers = HTTPHeaderDict(response.json())
+            assert headers["X-Application"] == "keep"
+            for header in proxy_headers:
+                assert header not in headers
+
     @pytest.mark.parametrize(
         "sensitive_headers",
         (_sensitive_headers, {k.lower(): v for k, v in _sensitive_headers.items()}),

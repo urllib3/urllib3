@@ -298,7 +298,7 @@ starts with ``http://`` instead of ``https://``:
      http = urllib3.ProxyManager("https://...")
 
 If instead you're using ``urllib3`` through another library like Requests
-there are multiple ways your proxy could be mis-configured. You need to figure out
+there are multiple ways your proxy could be misconfigured. You need to figure out
 where the configuration isn't correct and make the fix there. Some common places
 to look are environment variables like ``HTTP_PROXY``, ``HTTPS_PROXY``, and ``ALL_PROXY``.
 
@@ -621,11 +621,6 @@ You may also request the package be installed via the ``urllib3[zstd]`` extra:
     # This is only necessary on Python 3.13 and earlier.
     # Otherwise zstandard support is included in the Python standard library.
     $ python -m pip install urllib3[zstd]
-
-.. note::
-
-    Zstandard support in urllib3 requires using v0.18.0 or later of the ``zstandard`` package.
-    If the version installed is less than v0.18.0 then Zstandard support won't be enabled.
 
 Here's an example using zstd encoding via the ``Accept-Encoding`` header:
 

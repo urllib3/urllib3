@@ -2,8 +2,9 @@
 
 ## Reporting a Vulnerability
 
-To report a security vulnerability, please use the [Tidelift security contact](https://tidelift.com/security).
-Tidelift will coordinate the fix and disclosure with maintainers.
+To report a security vulnerability privately, go to
+[GitHub Security Advisories](https://github.com/urllib3/urllib3/security/advisories)
+and select **Report a vulnerability**.
 
 > [!WARNING]
 > Please do **not** file a public GitHub issue for security reports.
@@ -46,12 +47,8 @@ urllib3 contains two experimental modules: `emscripten` and `http2`.
 
 ## Our Process
 
-We follow the [Tidelift security process](https://support.tidelift.com/hc/en-us/articles/4406287910036-Security-process)
-for coordinated vulnerability disclosure. In brief:
-- Intake and triage: Reports are received privately via Tidelift, validated,
-  and scoped (affected versions, severity).
-- Private coordination: Tidelift facilitates communication between the reporter
-  and the urllib3 maintainers.
+- Intake and triage: We review private reports through GitHub Security Advisories
+  to confirm the issue, find affected versions, and assess severity.
 - Fix and review: We develop, review, and prepare patches (including backports
   to supported versions when appropriate) and mitigation guidance.
 - Timeline and embargo: We agree on a reasonable disclosure timeline based on
