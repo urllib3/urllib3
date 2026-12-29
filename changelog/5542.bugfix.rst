@@ -1,0 +1,2 @@
+Fixed ``LocationParseError`` and ``URLSchemeUnknown`` duplicating their
+message prefix when pickled or copied.
