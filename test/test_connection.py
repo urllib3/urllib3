@@ -290,6 +290,47 @@ class TestConnection:
         with pytest.raises(ResponseNotReady):
             conn.getresponse()
 
+    def test_https_http2_only_requires_alpn(self) -> None:
+        conn = HTTPSConnection("example.com", http1=False, http2=True)
+        tls_socket = mock.Mock()
+        tls_socket.selected_alpn_protocol.return_value = None
+
+        with (
+            mock.patch.object(conn, "_new_conn"),
+            mock.patch(
+                "urllib3.connection._ssl_wrap_socket_and_match_hostname",
+                return_value=(tls_socket, True),
+            ),
+            pytest.raises(SSLError, match="TLS server selected no protocol via ALPN"),
+        ):
+            conn.connect()
+
+        assert conn.sock is None
+        tls_socket.close.assert_called_once_with()
+        tls_socket.sendall.assert_not_called()
+
+    def test_https_connect_again_selects_http1_after_http2(self) -> None:
+        conn = HTTPSConnection("example.com", http1=True, http2=True)
+        h2_socket = mock.Mock()
+        h2_socket.selected_alpn_protocol.return_value = "h2"
+        http1_socket = mock.Mock()
+        http1_socket.selected_alpn_protocol.return_value = "http/1.1"
+
+        with (
+            mock.patch.object(conn, "_new_conn"),
+            mock.patch(
+                "urllib3.connection._ssl_wrap_socket_and_match_hostname",
+                side_effect=[(h2_socket, True), (http1_socket, True)],
+            ),
+        ):
+            conn.connect()
+            conn.connect()
+
+        assert h2_socket.sendall.call_args.args[0].startswith(b"PRI * HTTP/2.0\r\n")
+        http1_socket.sendall.assert_not_called()
+        conn.request("GET", "/")
+        assert http1_socket.sendall.call_args.args[0].startswith(b"GET / HTTP/1.1\r\n")
+
     def test_assert_fingerprint_closes_socket(self) -> None:
         context = mock.create_autospec(ssl_.SSLContext)
         context.wrap_socket.return_value.getpeercert.return_value = b"fake cert"

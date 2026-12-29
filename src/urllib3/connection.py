@@ -48,6 +48,7 @@ from .exceptions import (
     NameResolutionError,
     NewConnectionError,
     ProxyError,
+    SSLError,
     SystemTimeWarning,
 )
 from .util import SKIP_HEADER, SKIPPABLE_HEADERS, connection, ssl_
@@ -1070,14 +1071,6 @@ class HTTPSConnection(HTTPConnection):
         self.ca_cert_data = ca_cert_data
 
     def connect(self) -> None:
-        # We will need to check if the target origin supports HTTP/2.
-        # We start with `None`, which means that we do not know yet.
-        target_supports_http2: bool | None = None
-        if not self.http2 and "h2" not in ssl_.ALPN_PROTOCOLS:
-            # If HTTP/2 isn't going to be offered it doesn't matter if
-            # the target supports HTTP/2.
-            target_supports_http2 = False
-
         sock: socket.socket | ssl.SSLSocket
         self.sock = sock = self._new_conn()
         server_hostname: str = self.host
@@ -1155,9 +1148,22 @@ class HTTPSConnection(HTTPConnection):
                 assert_fingerprint=self.assert_fingerprint,
                 alpn_protocols=alpn_protocols,
             )
-        self.sock = wrapped_socket
+        negotiated = wrapped_socket.selected_alpn_protocol()
+        protocol = "http/1.1" if negotiated is None else negotiated
+        if protocol not in alpn_protocols:
+            # self.close() can send an HTTP/2 GOAWAY, so close the
+            # socket directly.
+            self.sock = None
+            self.is_verified = False
+            self.proxy_is_verified = None
+            wrapped_socket.close()
+            selection = "no protocol" if negotiated is None else repr(negotiated)
+            raise SSLError(
+                f"The TLS server selected {selection} via ALPN, incompatible with "
+                f"allowed HTTP protocols {alpn_protocols!r}"
+            )
 
-        target_supports_http2 = wrapped_socket.selected_alpn_protocol() == "h2"
+        self.sock = wrapped_socket
 
         # Forwarding proxies can never have a verified target since
         # the proxy is the one doing the verification. Should instead
@@ -1178,10 +1184,12 @@ class HTTPSConnection(HTTPConnection):
         if self._has_connected_to_proxy and self.proxy_is_verified is None:
             self.proxy_is_verified = is_verified
 
-        if target_supports_http2:
+        if protocol == "h2":
             from .http2.connection import HTTP2ProtocolHelper
 
             self._protocol_helper = HTTP2ProtocolHelper(self)
+        else:
+            self._protocol_helper = HTTPProtocolHelper(self)
 
         # give the protocol helper a chance to initialize the connection
         self._protocol_helper.connect()

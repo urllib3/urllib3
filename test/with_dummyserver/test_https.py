@@ -145,6 +145,8 @@ class BaseTestHTTPS(HTTPSHypercornDummyServerTestCase):
             self.port,
             ca_certs=DEFAULT_CA,
             ssl_minimum_version=self.tls_version(),
+            http1=http_version == "h11",
+            http2=http_version == "h2",
         ) as https_pool:
             r = https_pool.request("GET", "/")
             assert r.status == 200, r.data
@@ -1219,6 +1221,8 @@ class TestHTTPS_IPV6SAN:
             ipv6_san_server.port,
             cert_reqs="CERT_REQUIRED",
             ca_certs=ipv6_san_server.ca_certs,
+            http1=http_version == "h11",
+            http2=http_version == "h2",
         ) as https_pool:
             r = https_pool.request("GET", "/")
             assert r.status == 200

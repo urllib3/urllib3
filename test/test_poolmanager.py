@@ -500,6 +500,7 @@ class TestPoolManager:
     def test_e2e_connect_to_ipv6_scoped_tls(
         self, create_connection: MagicMock, ssl_wrap_socket: MagicMock
     ) -> None:
+        ssl_wrap_socket.return_value.selected_alpn_protocol.return_value = "http/1.1"
         p = PoolManager()
         conn_pool = p.connection_from_url(
             "https://[a::b%zone]", pool_kwargs={"assert_hostname": False}

@@ -17,9 +17,7 @@ from dummyserver.asgi_proxy import ProxyApp
 from dummyserver.hypercornserver import run_hypercorn_in_thread
 from dummyserver.socketserver import HAS_IPV6
 from dummyserver.testcase import HTTPSHypercornDummyServerTestCase
-from urllib3 import util as urllib3_util
 from urllib3.util import ssl_
-from urllib3.util import ssl_ as urllib3_util_ssl
 
 from .tz_stub import stub_timezone_ctx
 
@@ -382,16 +380,5 @@ class ErroringHTTPConnection:
 
 
 @pytest.fixture(params=["h11", "h2"])
-def http_version(request: pytest.FixtureRequest) -> typing.Generator[str]:
-    orig_ALPN_PROTOCOLS = urllib3_util.ALPN_PROTOCOLS
-    if request.param == "h11":
-        urllib3_util.ALPN_PROTOCOLS = ["http/1.1"]
-        urllib3_util_ssl.ALPN_PROTOCOLS = ["http/1.1"]
-    elif request.param == "h2":
-        urllib3_util.ALPN_PROTOCOLS = ["h2"]
-        urllib3_util_ssl.ALPN_PROTOCOLS = ["h2"]
-    try:
-        yield request.param
-    finally:
-        urllib3_util.ALPN_PROTOCOLS = orig_ALPN_PROTOCOLS
-        urllib3_util_ssl.ALPN_PROTOCOLS = orig_ALPN_PROTOCOLS
+def http_version(request: pytest.FixtureRequest) -> str:
+    return str(request.param)
