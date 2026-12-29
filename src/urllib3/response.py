@@ -656,7 +656,7 @@ class BaseHTTPResponse(io.IOBase):
                     if e.strip() in self.CONTENT_DECODERS
                 ]
                 if encodings:
-                    self._decoder = _get_decoder(",".join(encodings))
+                    self._decoder = _get_decoder(content_encoding)
 
         self._decoder_initialized = True
 

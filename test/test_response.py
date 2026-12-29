@@ -1105,9 +1105,7 @@ class TestResponse:
         ):
             HTTPResponse(
                 fp,
-                headers={
-                    "content-encoding": "gzip, deflate, gzip, deflate, gzip, deflate"
-                },
+                headers={"content-encoding": "gzip, deflate, br, zstd, gzip, deflate"},
             )
 
     @pytest.mark.parametrize(
@@ -1133,6 +1131,24 @@ class TestResponse:
         payload = gzip.compress(b"hello world")
         decoder = MultiDecoder("gzip, identity, ")
         assert decoder.decompress(payload) + decoder.flush() == b"hello world"
+
+    @pytest.mark.parametrize(
+        "content_encoding",
+        [
+            "compress, gzip",
+            "snappy, gzip",
+            "unknown, gzip",
+        ],
+    )
+    def test_multi_decoding_unknown_encoding_raises_decode_error(
+        self, content_encoding: str
+    ) -> None:
+        body = gzip.compress(bytes(range(32)))
+        with pytest.raises(DecodeError):
+            HTTPResponse(
+                BytesIO(body),
+                headers={"content-encoding": content_encoding},
+            )
 
     def test_multi_decoder_flush_flushes_outer_decoders(self) -> None:
         decoder = MultiDecoder("deflate, gzip")
