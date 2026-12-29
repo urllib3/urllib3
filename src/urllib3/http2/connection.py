@@ -25,7 +25,7 @@ from ..connection import (
     Stream,
     _get_default_user_agent,
 )
-from ..exceptions import ConnectionError, IncompleteRead, ProtocolError, StreamError
+from ..exceptions import IncompleteRead, ProtocolError, StreamError
 from ..response import _READ_CHUNK_SIZE, BytesQueueBuffer, HTTPResponse
 from ..util import SKIP_HEADER, SKIPPABLE_HEADERS
 from ..util.util import to_str
@@ -203,9 +203,9 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
         if skip_accept_encoding:
             raise NotImplementedError("`skip_accept_encoding` isn't supported")
         if stream is None:
-            raise ConnectionError("`stream` cannot be None")
+            raise StreamError("`stream` cannot be None")
         if stream in self._stream_data:
-            raise ConnectionError("`put_request` was already called for this stream")
+            raise StreamError("`put_request` was already called for this stream")
 
         match = _CONTAINS_CONTROL_CHAR_RE.search(method)
         if match:
@@ -240,7 +240,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
     ) -> bool:
         # TODO SKIPPABLE_HEADERS from urllib3 are ignored.
         if stream is None:
-            raise ConnectionError("`stream` cannot be None")
+            raise StreamError("`stream` cannot be None")
 
         encoded_header = header.encode() if isinstance(header, str) else header
         encoded_header = (
@@ -276,7 +276,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
         self, message_body: typing.Any = None, stream: Stream | None = None
     ) -> bool:
         if stream is None:
-            raise ConnectionError("`stream` cannot be None")
+            raise StreamError("`stream` cannot be None")
 
         with self._h2_conn as h2_conn:
             stream.stream_id = h2_conn.get_next_available_stream_id()
@@ -290,7 +290,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
                 if self.conn.is_closed:  # Defensive:
                     self.conn.connect()
                 if self._goaway_received or self._protocol_error:
-                    raise ConnectionError("server does not accept new streams")
+                    raise ProtocolError("server does not accept new streams")
                 self.conn.sock.sendall(data_to_send)
 
             # for convenience we associate the stream data also with the h2 stream ID
@@ -352,7 +352,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
         This is a generic event loop that runs until a condition provided by the
         caller triggers. Any data events for any streams that are received are
         cached. A connection that is terminated by the server raises a
-        ``ConnectionError``.
+        ``ProtocolError``.
 
         If another thread is already reading from the socket, wait for its read
         to finish and check ``until`` again.
@@ -395,7 +395,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
                                                 value.decode("ascii"),
                                             )
                                     if not status:  # Defensive:
-                                        raise ConnectionError("Missing response status")
+                                        raise ProtocolError("Missing response status")
                                     self._stream_data[
                                         event.stream_id
                                     ].response_headers = headers
@@ -458,7 +458,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
                         if data_to_send := h2_conn.data_to_send():
                             self.conn.sock.sendall(data_to_send)
                 else:
-                    raise ConnectionError("The connection was closed")
+                    raise ProtocolError("The connection was closed")
             finally:
                 with self._receive_condition:
                     self._receiving = False
@@ -482,7 +482,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
         """Process events until the given stream's flow control window is
         greater than zero or the stream was reset by the server."""
         if not stream.stream_id:  # Defensive:
-            raise ConnectionError("Must call `request` to create a stream")
+            raise StreamError("Must call `request` to create a stream")
 
         window_size: int = 0
 
@@ -507,7 +507,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
 
     def getresponse(self, stream: Stream | None = None) -> HTTPResponse:
         if stream is None:  # Defensive:
-            raise ConnectionError("`stream` cannot be None")
+            raise StreamError("`stream` cannot be None")
         if not stream.stream_id or stream.stream_id not in self._stream_data:
             raise ResponseNotReady()
 
@@ -531,7 +531,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
 
     def _write_with_flow_control(self, data: bytes, stream: Stream) -> None:
         if not stream.stream_id:  # Defensive:
-            raise ConnectionError("Must call `request` to create a stream")
+            raise StreamError("Must call `request` to create a stream")
         # A view avoids copying the rest of the data after each batch.
         view = memoryview(data)
         while view:
@@ -566,9 +566,9 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
 
     def send(self, data: typing.Any, stream: Stream | None = None) -> bool:
         if stream is None:
-            raise ConnectionError("`stream` cannot be None")
+            raise StreamError("`stream` cannot be None")
         if not stream.stream_id:
-            raise ConnectionError("Must call `request` to create a stream")
+            raise StreamError("Must call `request` to create a stream")
 
         with self._h2_conn as h2_conn:
             if data_to_send := h2_conn.data_to_send():
@@ -685,9 +685,9 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
 
     def close_stream(self, stream: Stream | None = None) -> None:
         if stream is None:
-            raise ConnectionError("`stream` cannot be None")
+            raise StreamError("`stream` cannot be None")
         if not stream.stream_id:
-            raise ConnectionError("Must call `request` to create a stream")
+            raise StreamError("Must call `request` to create a stream")
 
         reset_code = h2.errors.ErrorCodes.NO_ERROR
         if stream in self._stream_data and not self._stream_data[stream].response_eof:

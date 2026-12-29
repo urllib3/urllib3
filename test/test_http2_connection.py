@@ -22,7 +22,7 @@ from urllib3.connection import (
     Stream,
     _get_default_user_agent,
 )
-from urllib3.exceptions import ConnectionError, ProtocolError, StreamError
+from urllib3.exceptions import ProtocolError, StreamError
 from urllib3.http2.connection import (
     HTTP2ProtocolHelper,
     HTTP2StreamData,
@@ -190,18 +190,18 @@ class TestHTTP2Connection:
             ]
         )
 
-    def test_putrequest_ConnectionError(self) -> None:
+    def test_putrequest_StreamError(self) -> None:
         conn = HTTPSConnection("example.com", http1=False, http2=True)
         conn.sock = mock.MagicMock(
             sendall=mock.Mock(return_value=None),
         )
 
-        with pytest.raises(ConnectionError):
+        with pytest.raises(StreamError):
             conn.putrequest("GET", "/")
 
         stream = Stream(conn)
         conn.putrequest("GET", "/", stream=stream)
-        with pytest.raises(ConnectionError):
+        with pytest.raises(StreamError):
             conn.putrequest("GET", "/", stream=stream)
 
     def test_putheader_ValueError(self) -> None:
@@ -213,25 +213,25 @@ class TestHTTP2Connection:
         with pytest.raises(ValueError):
             conn.putheader("foo", "foo\r\nbar", stream=stream)
 
-    def test_putheader_ConnectionError(self) -> None:
+    def test_putheader_StreamError(self) -> None:
         conn = HTTPSConnection("example.com", http1=False, http2=True)
 
-        with pytest.raises(ConnectionError):
+        with pytest.raises(StreamError):
             conn.putheader("foo", "bar")
 
-    def test_endheaders_ConnectionError(self) -> None:
+    def test_endheaders_StreamError(self) -> None:
         conn = HTTPSConnection("example.com", http1=False, http2=True)
-        with pytest.raises(ConnectionError):
+        with pytest.raises(StreamError):
             conn.endheaders()
 
-    def test_send_ConnectionError(self) -> None:
+    def test_send_StreamError(self) -> None:
         conn = HTTPSConnection("example.com", http1=False, http2=True)
 
-        with pytest.raises(ConnectionError):
+        with pytest.raises(StreamError):
             conn.send(b"foo")
 
         stream = Stream(conn)
-        with pytest.raises(ConnectionError):
+        with pytest.raises(StreamError):
             conn.send(b"foo", stream=stream)
 
     def test_send_bytes(self) -> None:
@@ -511,7 +511,7 @@ class TestHTTP2Connection:
         conn._protocol_helper._h2_conn._obj.receive_data = mock.Mock()  # type: ignore[attr-defined]
         conn._protocol_helper._goaway_received = True  # type: ignore[attr-defined]
 
-        with pytest.raises(ConnectionError):
+        with pytest.raises(ProtocolError):
             conn.request("POST", "/", body=b"foo")
 
     def test_request_reset(self) -> None:
@@ -626,11 +626,11 @@ class TestHTTP2Connection:
         stream3 = conn.request("GET", "/third")
 
         # this stream should raise when it reaches the protocol error
-        with pytest.raises(ConnectionError):
+        with pytest.raises(ProtocolError):
             stream1.getresponse()
 
         # the second stream is also incomplete, so it should raise too
-        with pytest.raises(ConnectionError):
+        with pytest.raises(ProtocolError):
             stream2.getresponse()
 
         # the third stream ended before the error, so it should be okay
@@ -654,7 +654,7 @@ class TestHTTP2Connection:
         conn._protocol_helper._h2_conn._obj.local_flow_control_window = mock.Mock(return_value=0)  # type: ignore[attr-defined]
         conn._protocol_helper._h2_conn._obj.get_next_available_stream_id = mock.Mock(return_value=1)  # type: ignore[attr-defined]
 
-        with pytest.raises(ConnectionError, match="The connection was closed"):
+        with pytest.raises(ProtocolError, match="The connection was closed"):
             conn.request("POST", "/", body=b"foo")
 
     def test_close(self) -> None:
@@ -723,14 +723,14 @@ class TestHTTP2Connection:
         assert stream not in conn._protocol_helper._stream_data  # type: ignore[attr-defined]
         assert 1 not in conn._protocol_helper._stream_data  # type: ignore[attr-defined]
 
-    def test_close_stream_ConnectionError(self) -> None:
+    def test_close_stream_StreamError(self) -> None:
         conn = HTTPSConnection("example.com", http1=False, http2=True)
 
-        with pytest.raises(ConnectionError):
+        with pytest.raises(StreamError):
             conn.close_stream()
 
         stream = Stream(conn)
-        with pytest.raises(ConnectionError):
+        with pytest.raises(StreamError):
             conn.close_stream(stream=stream)
 
     def test_request_ignore_chunked(self) -> None:
