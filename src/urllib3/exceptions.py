@@ -202,6 +202,12 @@ class LocationParseError(LocationValueError):
 
         self.location = location
 
+    def __reduce__(self) -> _TYPE_REDUCE_RESULT:
+        # For pickling purposes. Without this, the formatted message in
+        # ``args`` is passed back as ``location`` and the prefix is
+        # duplicated on every round trip.
+        return self.__class__, (self.location,)
+
 
 class URLSchemeUnknown(LocationValueError):
     """Raised when a URL input has an unsupported scheme."""
@@ -211,6 +217,13 @@ class URLSchemeUnknown(LocationValueError):
         super().__init__(message)
 
         self.scheme = scheme
+
+    def __reduce__(self) -> _TYPE_REDUCE_RESULT:
+        # For pickling purposes. Without this, the formatted message in
+        # ``args`` is passed back as ``scheme`` and the prefix is
+        # duplicated on every round trip. ``ProxySchemeUnknown`` does not
+        # set ``scheme`` yet, so fall back to ``args`` for it.
+        return self.__class__, (getattr(self, "scheme", self.args[0]),)
 
 
 class ResponseError(HTTPError):

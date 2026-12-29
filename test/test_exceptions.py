@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import io
 import pickle
 import socket
@@ -23,6 +24,7 @@ from urllib3.exceptions import (
     NameResolutionError,
     NewConnectionError,
     ReadTimeoutError,
+    URLSchemeUnknown,
 )
 from urllib3.response import HTTPResponse
 
@@ -85,6 +87,27 @@ class TestPickle:
         assert result.expected == exception.expected
         assert result.length == exception.length
         assert repr(result) == repr(exception)
+
+    @pytest.mark.parametrize(
+        "exception, attribute, value",
+        [
+            (LocationParseError("fake location"), "location", "fake location"),
+            (URLSchemeUnknown("ftp"), "scheme", "ftp"),
+        ],
+    )
+    def test_location_errors_round_trip(
+        self, exception: Exception, attribute: str, value: str
+    ) -> None:
+        # The formatted message must not be fed back into the constructor,
+        # which would duplicate its prefix on every round trip.
+        for result in (
+            pickle.loads(pickle.dumps(exception)),
+            copy.copy(exception),
+            copy.deepcopy(exception),
+        ):
+            assert type(result) is type(exception)
+            assert str(result) == str(exception)
+            assert getattr(result, attribute) == value
 
 
 class TestFormat:
