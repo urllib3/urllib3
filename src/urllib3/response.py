@@ -800,7 +800,7 @@ class HTTPResponse(BaseHTTPResponse):
         self._fp_bytes_read = 0
         self.msg = msg
 
-        if body and isinstance(body, (str, bytes)):
+        if isinstance(body, bytes) or (isinstance(body, str) and body):
             self._body = body
 
         self._pool = pool
@@ -820,7 +820,7 @@ class HTTPResponse(BaseHTTPResponse):
         self._decoded_buffer = BytesQueueBuffer()
 
         # If requested, preload the body.
-        if preload_content and not self._body:
+        if preload_content and self._body is None:
             self._body = self.read(decode_content=decode_content)
 
     def release_conn(self) -> None:
@@ -850,7 +850,7 @@ class HTTPResponse(BaseHTTPResponse):
     @property
     def data(self) -> bytes:
         # For backwards-compat with earlier urllib3 0.4 and earlier.
-        if self._body:
+        if self._body is not None:
             return self._body  # type: ignore[return-value]
 
         if self._fp:
