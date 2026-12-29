@@ -1,0 +1,1 @@
+Added an advanced guide to resilient document fetching covering streaming downloads, timeouts, retries with backoff and ``Retry-After`` handling, connection pool sizing, and proxy/TLS troubleshooting.

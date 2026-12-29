@@ -680,3 +680,173 @@ flag that isn't set by default, and then makes a HTTPS request:
 Note that this is different from passing an ``options`` argument to
 :func:`~urllib3.util.create_urllib3_context` because we don't overwrite
 the default options: we only add a new one.
+
+.. _resilient_fetching:
+
+Resilient Document Fetching
+---------------------------
+
+Applications that ingest PDFs, archives, or web evidence often download files
+larger than memory from servers that fail temporarily. This section combines
+streaming, timeouts, retries, and connection pool sizing into one download
+pattern. The behaviour described here is exercised against a local server in
+``test/with_dummyserver/test_resilient_fetching.py``.
+
+.. code-block:: python
+
+    import os
+    import time
+
+    import urllib3
+
+    http = urllib3.PoolManager(
+        num_pools=10,
+        maxsize=4,
+        block=True,
+        timeout=urllib3.Timeout(connect=5.0, read=30.0),
+        retries=urllib3.Retry(
+            total=3,
+            connect=2,
+            read=2,
+            status=2,
+            backoff_factor=0.5,
+            backoff_jitter=0.5,
+            status_forcelist=[429, 500, 502, 503, 504],
+        ),
+    )
+
+    def download(url, path, chunk_size=64 * 1024, attempts=3):
+        partial = f"{path}.part"
+        for attempt in range(1, attempts + 1):
+            try:
+                resp = http.request("GET", url, preload_content=False)
+                try:
+                    if resp.status != 200:
+                        raise urllib3.exceptions.HTTPError(
+                            f"GET {url} returned {resp.status}"
+                        )
+                    with open(partial, "wb") as fh:
+                        for chunk in resp.stream(chunk_size):
+                            fh.write(chunk)
+                finally:
+                    resp.close()
+            except urllib3.exceptions.HTTPError:
+                if attempt == attempts:
+                    raise
+                time.sleep(0.5 * 2 ** (attempt - 1))
+            else:
+                os.replace(partial, path)
+                return path
+
+The response is read with ``preload_content=False`` and
+:meth:`~response.HTTPResponse.stream`, so only one chunk is held in memory at
+a time. The download is written to a temporary ``.part`` file and renamed
+only after the last chunk has been written, so an interrupted transfer cannot
+be mistaken for a finished document. :meth:`~response.HTTPResponse.close`
+discards a half-read connection instead of returning it to the pool.
+
+Streaming
+~~~~~~~~~
+
+:meth:`~response.HTTPResponse.stream` yields up to ``chunk_size`` bytes per
+iteration, and the last chunk may be shorter. Pass ``decode_content=True``
+(the default) to decompress ``Content-Encoding`` responses such as gzip
+streams. Do not access ``resp.data`` on a response opened with
+``preload_content=False``: it reads the entire body into memory. If the body
+must be consumed as a file object instead of by chunks, see
+:ref:`streaming_and_io`.
+
+Timeouts
+~~~~~~~~
+
+``Timeout(connect=5.0, read=30.0)`` sets separate limits for establishing a
+connection (including the TLS handshake) and for waiting on data from the
+socket. The ``read`` timeout applies to each individual read, not to the
+whole transfer: a server that sends one byte at a time can keep a response
+alive past a 30-second read timeout. To enforce a total deadline, check
+``time.monotonic()`` in the chunk loop or use a smaller read timeout.
+
+Timeouts configured on :class:`~poolmanager.PoolManager` apply to every
+request; pass ``timeout=...`` to :meth:`~urllib3.PoolManager.request` to
+override them for one call. When retries are enabled, exhausted timeouts are
+raised as :class:`~exceptions.MaxRetryError` with a
+:class:`~exceptions.ConnectTimeoutError` or
+:class:`~exceptions.ReadTimeoutError` in its ``reason`` attribute.
+
+Retries, Backoff, and Retry-After
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`~util.retry.Retry` handles failures that happen before the first body
+chunk reaches the caller: connection errors, connect and read timeouts while
+waiting for response headers, and status codes listed in ``status_forcelist``.
+Once ``preload_content=False`` has returned, a read timeout or dropped
+connection in the middle of the body raises
+:class:`~exceptions.ReadTimeoutError` or :class:`~exceptions.ProtocolError`,
+and urllib3 does not resume the transfer. The retry loop in ``download()``
+above catches that error and starts the download again.
+
+``total`` caps all attempts, while ``connect``, ``read``, and ``status`` cap
+each category. ``backoff_factor`` adds an exponential delay and
+``backoff_jitter`` adds random variance to avoid many clients retrying in
+lockstep; the delay is capped by ``backoff_max``. By default,
+``respect_retry_after_header`` honours the server's ``Retry-After`` header
+for the status codes in ``Retry.RETRY_AFTER_STATUS_CODES`` (413, 429, and
+503), limiting very large values to ``retry_after_max``.
+
+Only idempotent methods are retried by default (``GET``, ``HEAD``, ``PUT``,
+``DELETE``, ``OPTIONS``, and ``TRACE``). Only add ``POST`` to
+``allowed_methods`` when the endpoint is safe to call twice. After the last
+allowed retry, ``raise_on_status`` (the default) raises
+:class:`~exceptions.MaxRetryError`; set it to ``False`` to return the final
+response instead.
+
+Connection Pool Sizing
+~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`~poolmanager.PoolManager` keeps one pool per host (and scheme).
+``num_pools`` limits how many host pools are cached before the least recently
+used one is discarded. Each host pool keeps up to ``maxsize`` connections;
+with ``block=True``, requests wait for a free connection once that limit is
+reached, which prevents a client from flooding a host. Without ``block``,
+extra connections are opened when needed and closed rather than kept. Size
+``maxsize`` to the number of concurrent workers you expect per host and share
+one :class:`~poolmanager.PoolManager` across threads.
+
+Proxy and TLS Troubleshooting
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`~poolmanager.ProxyManager` accepts the same timeout, retry, and TLS
+options as :class:`~poolmanager.PoolManager`:
+
+.. code-block:: python
+
+    import urllib3
+
+    proxy = urllib3.ProxyManager(
+        "http://proxy.example.com:8080",
+        timeout=urllib3.Timeout(connect=5.0, read=30.0),
+        retries=urllib3.Retry(
+            total=3,
+            backoff_factor=0.5,
+            status_forcelist=[429, 502, 503, 504],
+        ),
+        cert_reqs="CERT_REQUIRED",
+        ca_certs="/path/to/corporate-ca.pem",
+    )
+
+- A :class:`~exceptions.ProxyError` saying the proxy appears to only use HTTP
+  and not HTTPS means the proxy URL should start with ``http://``; see
+  :ref:`https_proxy_error_http_proxy`.
+- A :class:`~exceptions.SSLError` with a certificate verification failure
+  means the server's certificate chain is not trusted by the configured
+  bundle; pass the right CA with ``ca_certs`` and keep
+  ``cert_reqs="CERT_REQUIRED"``. See :ref:`custom_ssl_certificates`.
+- An :class:`~exceptions.InsecureRequestWarning` means certificate
+  verification is disabled. Fix the verification settings rather than
+  suppressing the warning; see :ref:`ssl_warnings`.
+- A :class:`~exceptions.MaxRetryError` whose ``reason`` is a
+  :class:`~exceptions.ConnectTimeoutError` or
+  :class:`~exceptions.ReadTimeoutError` means the server did not answer within
+  the configured timeout; increase the matching timeout or reduce concurrent
+  requests. Proxy and TLS setup are covered in more depth under
+  :ref:`proxies`.

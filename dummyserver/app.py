@@ -20,6 +20,7 @@ hypercorn_app = QuartTrio(__name__)
 
 # Globals are not safe in Flask/Quart but work for our Hypercorn use case
 RETRY_TEST_NAMES: collections.Counter[str] = collections.Counter()
+FLAKY_DOWNLOAD_NAMES: collections.Counter[str] = collections.Counter()
 LAST_RETRY_AFTER_REQ: datetime.datetime = datetime.datetime.min
 
 
@@ -347,12 +348,30 @@ async def dripfeed() -> ResponseReturnValue:
     return response
 
 
+@hypercorn_app.route("/bigfile")
 @pyodide_testing_app.route("/bigfile")
 async def bigfile() -> ResponseReturnValue:
     # great big text file, should force streaming
     # if supported
     bigdata = 1048576 * b"WOOO YAY BOOYAKAH"
     return await make_response(bigdata, 200)
+
+
+@hypercorn_app.route("/flaky_download")
+async def flaky_download() -> ResponseReturnValue:
+    body = 1024 * b"WOOO YAY BOOYAKAH"
+    name = request.args.get("name", "")
+    FLAKY_DOWNLOAD_NAMES[name] += 1
+
+    async def generate() -> AsyncGenerator[bytes]:
+        if FLAKY_DOWNLOAD_NAMES[name] == 1:
+            yield body[: len(body) // 2]
+        else:
+            yield body
+
+    response = await make_response(generate(), 200)
+    response.headers["Content-Length"] = str(len(body))
+    return response
 
 
 @pyodide_testing_app.route("/mediumfile")
