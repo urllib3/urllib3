@@ -1,0 +1,1 @@
+﻿Fixed `urllib3.http2.inject_into_urllib3()` and `urllib3.http2.extract_from_urllib3()` to be idempotent and avoid corrupting `HTTPSConnection` when called repeatedly or out of order.
