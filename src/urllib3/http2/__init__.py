@@ -30,7 +30,8 @@ def inject_into_urllib3() -> None:
     from .connection import HTTP2Connection
 
     global orig_HTTPSConnection
-    orig_HTTPSConnection = urllib3_connection.HTTPSConnection
+    if orig_HTTPSConnection is None:
+        orig_HTTPSConnection = urllib3_connection.HTTPSConnection
 
     HTTPSConnectionPool.ConnectionCls = HTTP2Connection
     urllib3_connection.HTTPSConnection = HTTP2Connection  # type: ignore[misc]
@@ -41,6 +42,10 @@ def inject_into_urllib3() -> None:
 
 
 def extract_from_urllib3() -> None:
+    global orig_HTTPSConnection
+    if orig_HTTPSConnection is None:
+        return
+
     from .. import connection as urllib3_connection
     from .. import util as urllib3_util
     from ..connectionpool import HTTPSConnectionPool
@@ -48,6 +53,7 @@ def extract_from_urllib3() -> None:
 
     HTTPSConnectionPool.ConnectionCls = orig_HTTPSConnection
     urllib3_connection.HTTPSConnection = orig_HTTPSConnection  # type: ignore[misc]
+    orig_HTTPSConnection = None
 
     urllib3_util.ALPN_PROTOCOLS = ["http/1.1"]
     urllib3_util_ssl.ALPN_PROTOCOLS = ["http/1.1"]
