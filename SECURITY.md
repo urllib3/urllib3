@@ -17,6 +17,9 @@ When reporting, if possible, include:
 
 We typically acknowledge reports within a few business days.
 
+We do not have a bug bounty program or pay for reports of bugs or security
+vulnerabilities.
+
 
 ## Supported Versions
 
