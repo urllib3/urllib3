@@ -1183,7 +1183,11 @@ class HTTPResponse(BaseHTTPResponse):
                 self._body = data
         else:
             # do not waste memory on buffer when not decoding
-            if not decode_content:
+            if not decode_content or (
+                self._decoder is None
+                and len(self._decoded_buffer) == 0
+                and len(data) == amt
+            ):
                 return data
 
             decoded_data = self._decode(

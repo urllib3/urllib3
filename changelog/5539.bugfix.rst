@@ -1,0 +1,1 @@
+Reduced copying overhead when reading full uncompressed response blocks with a size limit.
