@@ -783,6 +783,39 @@ class TestHTTP2Connection:
         with pytest.raises(StreamError):
             conn.getresponse(stream=stream)
 
+    def test_getresponse_read_stream_reset(self) -> None:
+        conn = HTTPSConnection("example.com", http1=False, http2=True)
+        conn.sock = mock.MagicMock(
+            sendall=mock.Mock(return_value=None),
+        )
+        conn._protocol_helper._h2_conn._obj.increment_flow_control_window = mock.Mock()  # type: ignore[attr-defined]
+        conn._protocol_helper._h2_conn._obj.receive_data = mock.Mock(  # type: ignore[attr-defined]
+            side_effect=[
+                [
+                    h2.events.ResponseReceived(
+                        stream_id=1, headers=[(b":status", b"200")]
+                    ),
+                    h2.events.DataReceived(
+                        stream_id=1,
+                        data=b"foo",
+                        flow_controlled_length=3,
+                    ),
+                ],
+                [h2.events.StreamReset(stream_id=1)],
+            ],
+        )
+        stream = Stream(conn)
+        stream.stream_id = 1
+        conn._protocol_helper._stream_data[stream] = HTTP2StreamData(  # type: ignore[attr-defined]
+            preload_content=False,
+        )
+        conn._protocol_helper._stream_data[1] = conn._protocol_helper._stream_data[  # type: ignore[attr-defined]
+            stream
+        ]
+        resp = conn.getresponse(stream=stream)
+        with pytest.raises(StreamError):
+            resp.data
+
     def _create_test_response_stream(
         self,
         status: int,

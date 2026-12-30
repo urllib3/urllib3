@@ -617,7 +617,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
             return b""
         stream_data = self._stream_data[stream]
         data = BytesQueueBuffer()
-        while len(stream_data.response_buffer) > 0 or not stream_data.is_eof():
+        while not stream_data.is_eof():
             new_data = b""
             # The reader thread adds data to the buffer under this lock.
             with self._h2_conn as h2_conn:
