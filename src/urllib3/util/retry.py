@@ -21,7 +21,7 @@ from ..exceptions import (
     ReadTimeoutError,
     ResponseError,
 )
-from .util import reraise
+from .util import reraise, to_str
 
 if typing.TYPE_CHECKING:
     from typing_extensions import Self
@@ -274,7 +274,7 @@ class Retry:
         self.history = history or ()
         self.respect_retry_after_header = respect_retry_after_header
         self.remove_headers_on_redirect = frozenset(
-            h.lower() for h in remove_headers_on_redirect
+            to_str(h, "latin-1").lower() for h in remove_headers_on_redirect
         )
         self.backoff_jitter = backoff_jitter
 
