@@ -1,0 +1,1 @@
+Fixed ``request_encode_url()`` merging ``fields`` into a URL that already had a query string or a fragment.
