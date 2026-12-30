@@ -616,7 +616,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
         if stream not in self._stream_data:  # Defensive:
             return b""
         stream_data = self._stream_data[stream]
-        data = b""
+        data = BytesQueueBuffer()
         while len(stream_data.response_buffer) > 0 or not stream_data.is_eof():
             new_data = b""
             # The reader thread adds data to the buffer under this lock.
@@ -626,8 +626,7 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
                     if need > 0 and len(stream_data.response_buffer) > 0:
                         new_data = stream_data.response_buffer.get(need)
                 else:
-                    new_data += stream_data.response_buffer.get_all()
-                data += new_data
+                    new_data = stream_data.response_buffer.get_all()
                 # release the amount of bytes consumed to the stream's
                 # flow control window
                 if len(new_data) > 0:
@@ -639,19 +638,17 @@ class HTTP2ProtocolHelper(BaseProtocolHelper):
                             self.conn.sock.sendall(data_to_send)
                     except h2.exceptions.StreamClosedError:
                         pass
+            data.put(new_data)
             if n > 0 and len(data) == n:
                 break  # we have what we need
             self._wait_for_data(stream)
-        if n == 0:
-            with self._h2_conn:
-                data += stream_data.response_buffer.get_all()
         if stream_data.response_reset:
             if n == 0 or len(data) < n:
                 raise StreamError("The stream was reset")
         if stream_data.response_eof and len(stream_data.response_buffer) == 0:
             # we just read the last of the response, so we can close the stream
             self.close_stream(stream)
-        return data
+        return data.get_all()
 
     def num_streams(self) -> int:
         return len([s for s in self._stream_data if isinstance(s, Stream)])
