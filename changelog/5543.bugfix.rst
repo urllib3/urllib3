@@ -1,0 +1,1 @@
+Improved ``HTTPResponse`` iteration latency for uncompressed, non-chunked responses by yielding buffered complete lines without waiting for the full read size.
