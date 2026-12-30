@@ -23,6 +23,7 @@ from urllib3.exceptions import (
     MaxRetryError,
     NameResolutionError,
     NewConnectionError,
+    ProxySchemeUnknown,
     ReadTimeoutError,
     URLSchemeUnknown,
 )
@@ -93,10 +94,12 @@ class TestPickle:
         [
             (LocationParseError("fake location"), "location", "fake location"),
             (URLSchemeUnknown("ftp"), "scheme", "ftp"),
+            (ProxySchemeUnknown("ftp"), "scheme", "ftp"),
+            (ProxySchemeUnknown(None), "scheme", None),
         ],
     )
     def test_location_errors_round_trip(
-        self, exception: Exception, attribute: str, value: str
+        self, exception: Exception, attribute: str, value: str | None
     ) -> None:
         # The formatted message must not be fed back into the constructor,
         # which would duplicate its prefix on every round trip.
