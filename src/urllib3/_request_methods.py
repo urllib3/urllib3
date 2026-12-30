@@ -177,7 +177,19 @@ class RequestMethods:
         extra_kw.update(urlopen_kw)
 
         if fields:
-            url += "?" + urlencode(fields)
+            # Fields belong in the query string, so they must be merged with
+            # any query already present and inserted before the fragment.
+            # Appending "?..." unconditionally would turn an existing query
+            # value into e.g. "old?page=2", or hide the fields inside the
+            # fragment where they are never sent to the server.
+            url, fragment_separator, fragment = url.partition("#")
+            if "?" in url:
+                separator = "" if url.endswith(("?", "&")) else "&"
+            else:
+                separator = "?"
+            url = f"{url}{separator}{urlencode(fields)}"
+            if fragment_separator:
+                url = f"{url}#{fragment}"
 
         return self.urlopen(method, url, **extra_kw)
 
