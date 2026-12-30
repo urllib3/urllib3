@@ -438,6 +438,14 @@ class HTTPConnection(_HTTPConnection):
          ]
 
       Or you may want to disable the defaults by passing an empty list (e.g., ``[]``).
+
+    :param http1:
+        Allow HTTP/1.1. Defaults to ``True``.
+        Keep the default in production because this option is experimental.
+    :param http2:
+        Use cleartext HTTP/2 when ``http1=False``. Defaults to ``False``
+        and requires ``urllib3[h2]`` when enabled.
+        Keep the default in production because this option is experimental.
     """
 
     default_port: typing.ClassVar[int] = port_by_scheme["http"]  # type: ignore[misc]
@@ -885,6 +893,12 @@ class HTTPConnection(_HTTPConnection):
         decode_content: bool = True,
         enforce_content_length: bool = True,
     ) -> Stream:
+        """
+        Send an HTTP request.
+
+        :rtype: ``Stream`` is an experimental return type. Its interface
+            may change.
+        """
         if self.is_closed:
             self.connect()
             if self.is_closed:  # Defensive:
@@ -912,7 +926,10 @@ class HTTPConnection(_HTTPConnection):
     ) -> Stream:
         """
         Alternative to the common request method, which sends the
-        body with chunked encoding and not as one block
+        body with chunked encoding and not as one block.
+
+        :rtype: ``Stream`` is an experimental return type. Its interface
+            may change.
         """
         warnings.warn(
             "HTTPConnection.request_chunked() is deprecated and will be removed "
@@ -946,6 +963,13 @@ class HTTPSConnection(HTTPConnection):
     Many of the parameters to this constructor are passed to the underlying SSL
     socket by means of :py:func:`urllib3.util.ssl_wrap_socket`.
 
+    :param http1:
+        Offer HTTP/1.1 during TLS negotiation. Defaults to ``True``.
+        Keep the default in production because this option is experimental.
+    :param http2:
+        Offer HTTP/2 during TLS negotiation. Defaults to ``False`` and
+        requires ``urllib3[h2]`` when enabled.
+        Keep the default in production because this option is experimental.
     :param ssl_context:
         An SSL context for the connection. urllib3 may modify it in place
         during connection setup. Use separate contexts when the allowed HTTP

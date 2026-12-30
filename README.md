@@ -81,6 +81,12 @@ urllib3 welcomes contributions. Please read our
 [contributing documentation](https://urllib3.readthedocs.io/en/latest/contributing.html)
 before starting work.
 
+> [!IMPORTANT]
+> We are actively working to bring experimental HTTP/2 support closer to
+> stability. Please hold off on submitting HTTP/2 bug reports, pull requests,
+> and security reports for now.
+> See the contributing documentation above for details.
+
 Check for existing pull requests addressing the same issue, and share feedback
 and suggestions in the existing pull request and issue. Duplicate pull
 requests, including alternative solutions, will be rejected without review
