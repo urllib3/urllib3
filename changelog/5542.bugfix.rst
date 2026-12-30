@@ -1,2 +1,3 @@
-Fixed ``LocationParseError`` and ``URLSchemeUnknown`` duplicating their
-message prefix when pickled or copied.
+Fixed ``LocationParseError``, ``URLSchemeUnknown`` and
+``ProxySchemeUnknown`` duplicating their message prefix when pickled or
+copied.
