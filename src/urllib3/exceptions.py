@@ -326,8 +326,12 @@ class ProxySchemeUnknown(AssertionError, URLSchemeUnknown):
             message = "Proxy URL had no scheme, should start with http:// or https://"
         else:
             message = f"Proxy URL had unsupported scheme {scheme}, should use http:// or https://"
-        self.scheme = scheme
         super().__init__(message)
+        # Set after super().__init__(): on Python 3.14+ the cooperative
+        # super() chain reaches URLSchemeUnknown.__init__, which would
+        # otherwise overwrite scheme with the formatted message and break
+        # pickling/copying via __reduce__.
+        self.scheme = scheme
 
 
 class ProxySchemeUnsupported(ValueError):
