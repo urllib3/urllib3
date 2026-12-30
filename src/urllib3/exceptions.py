@@ -216,7 +216,7 @@ class URLSchemeUnknown(LocationValueError):
         message = f"Not supported URL scheme {scheme}"
         super().__init__(message)
 
-        self.scheme = scheme
+        self.scheme: str | None = scheme
 
     def __reduce__(self) -> _TYPE_REDUCE_RESULT:
         # For pickling purposes. Without this, the formatted message in
