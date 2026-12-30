@@ -13,13 +13,14 @@ from urllib3.connection import (  # type: ignore[attr-defined]
     CertificateError,
     HTTPConnection,
     HTTPSConnection,
+    Stream,
     _match_hostname,
     _normalize_header_value,
     _normalize_header_values,
     _url_from_connection,
     _wrap_proxy_error,
 )
-from urllib3.exceptions import HTTPError, ProxyError, SSLError
+from urllib3.exceptions import HTTPError, ProxyError, SSLError, StreamError
 from urllib3.util import ssl_
 from urllib3.util.request import SKIP_HEADER
 from urllib3.util.ssl_match_hostname import (
@@ -444,6 +445,25 @@ class TestConnection:
 
             assert resp.status == 202
             assert resp.headers["some-header"] == "some-value"
+
+    def test_invalid_stream(self) -> None:
+        with (
+            mock.patch("urllib3.util.connection.create_connection"),
+            mock.patch("urllib3.connection._HTTPConnection.putheader"),
+            mock.patch(
+                "urllib3.connection._HTTPConnection.getresponse",
+            ) as getresponse,
+        ):
+            getresponse().status = 202
+            getresponse().msg = {"some-header": "some-value"}
+
+            conn = HTTPConnection("")
+            with conn.request("GET", "/foo"):
+                bad_stream = Stream(conn)
+                bad_stream.stream_id = 9999
+                with pytest.raises(StreamError):
+                    conn.getresponse(stream=bad_stream)
+            conn.close()
 
     def test_stream_getresponse_without_request(self) -> None:
         with (

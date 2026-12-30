@@ -49,6 +49,7 @@ from .exceptions import (
     NewConnectionError,
     ProxyError,
     SSLError,
+    StreamError,
     SystemTimeWarning,
 )
 from .util import SKIP_HEADER, SKIPPABLE_HEADERS, connection, ssl_
@@ -234,11 +235,11 @@ class HTTPProtocolHelper(BaseProtocolHelper):
     """Protocol helper implementation for HTTP/1.1."""
 
     name = "http1"
-    _response_options: _ResponseOptions | None
+    _pending_response: tuple[Stream, _ResponseOptions] | None
 
     def __init__(self, conn: HTTPConnection):
         super().__init__(conn)
-        self._response_options = None
+        self._pending_response = None
 
     def is_connected(self) -> bool:
         if not super().is_connected():
@@ -270,12 +271,17 @@ class HTTPProtocolHelper(BaseProtocolHelper):
         # because sometimes we can still salvage a response
         # off the wire even if we aren't able to completely
         # send the request body.
-        self._response_options = _ResponseOptions(
-            request_method=method,
-            request_url=url,
-            preload_content=preload_content,
-            decode_content=decode_content,
-            enforce_content_length=enforce_content_length,
+        stream = Stream(self.conn)
+        stream.stream_id = 1  # always a single stream for HTTP/1.1
+        self._pending_response = (
+            stream,
+            _ResponseOptions(
+                request_method=method,
+                request_url=url,
+                preload_content=preload_content,
+                decode_content=decode_content,
+                enforce_content_length=enforce_content_length,
+            ),
         )
 
         if headers is None:
@@ -344,18 +350,18 @@ class HTTPProtocolHelper(BaseProtocolHelper):
         if chunked:
             self.conn.send(b"0\r\n\r\n")
 
-        stream = Stream(self.conn)
-        stream.stream_id = 1  # always a single stream for HTTP(S)
         return stream
 
     def getresponse(self, stream: Stream | None = None) -> HTTPResponse:
         # Raise the same error as http.client.HTTPConnection
-        if self._response_options is None:
+        if self._pending_response is None:
             raise ResponseNotReady()
+        if stream and stream != self._pending_response[0]:
+            raise StreamError("Invalid stream")
 
         # Reset this attribute for being used again.
-        resp_options = self._response_options
-        self._response_options = None
+        resp_options = self._pending_response[1]
+        self._pending_response = None
 
         # Since the connection's timeout value may have been updated
         # we need to set the timeout on the socket.
@@ -403,12 +409,12 @@ class HTTPProtocolHelper(BaseProtocolHelper):
         return response
 
     def num_streams(self) -> int:
-        return 1 if self._response_options else 0
+        return 1 if self._pending_response else 0
 
     def is_stream_closed(self, stream: Stream | None = None) -> bool:
         if stream is None or stream.stream_id != 1:  # Defensive:
             return False
-        return False if self._response_options else True
+        return False if self._pending_response else True
 
 
 class HTTPConnection(_HTTPConnection):
