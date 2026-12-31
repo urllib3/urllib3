@@ -1,0 +1,3 @@
+Fixed ``ProxyManager`` sending its own ``Host`` and ``Accept`` headers next to
+request headers of the same name that were cased differently, and the same
+problem for ``proxy_headers`` merged in by ``HTTPConnectionPool``.

@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import pytest
 
-from urllib3.connection import HTTPSConnection
+from urllib3.connection import HTTPConnection, HTTPSConnection
 from urllib3.connectionpool import HTTPConnectionPool
 from urllib3.exceptions import (
     LocationParseError,
@@ -86,6 +86,44 @@ class TestProxyManager:
             headers = p._set_proxy_headers(url_with_port, provided_headers)
 
             assert headers == expected_headers
+
+    def test_proxy_headers_replace_differently_cased_user_headers(self) -> None:
+        with ProxyManager("http://something:1234") as p:
+            headers = p._set_proxy_headers(
+                "http://pypi.org/project/urllib3/",
+                {"host": "test.python.org", "accept": "application/json"},
+            )
+
+            # The defaults must not be sent next to the user's own Host and
+            # Accept just because the names are cased differently.
+            assert len(headers) == 2
+            assert headers["Host"] == "test.python.org"
+            assert headers["Accept"] == "application/json"
+
+    def test_pool_proxy_headers_replace_differently_cased_request_headers(
+        self,
+    ) -> None:
+        proxy_headers = {"Proxy-Authorization": "Basic proxy-secret"}
+        with ProxyManager("http://proxy:8080", proxy_headers=proxy_headers) as manager:
+            pool = manager.connection_from_url("http://origin/start")
+            with (
+                patch.object(HTTPConnection, "connect"),
+                patch.object(
+                    pool, "_make_request", return_value=HTTPResponse(status=200)
+                ) as request,
+            ):
+                response = pool.urlopen(
+                    "GET",
+                    "http://origin/start",
+                    headers={"proxy-authorization": "Basic user-value"},
+                    assert_same_host=False,
+                    retries=False,
+                )
+
+            assert response.status == 200
+            sent_headers = request.call_args.kwargs["headers"]
+            assert len(sent_headers) == 1
+            assert sent_headers["Proxy-Authorization"] == "Basic proxy-secret"
 
     def test_default_port(self) -> None:
         with ProxyManager("http://something") as p:

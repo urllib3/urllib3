@@ -672,7 +672,10 @@ class ProxyManager(PoolManager):
         Sets headers needed by proxies: specifically, the Accept and Host
         headers. Only sets headers not provided by the user.
         """
-        headers_ = {"Accept": "*/*"}
+        # Field names are case-insensitive (RFC 9110, Section 5.1), so these
+        # defaults are kept in an HTTPHeaderDict: a differently-cased name
+        # from the caller has to replace ours instead of being sent next to it.
+        headers_ = HTTPHeaderDict({"Accept": "*/*"})
 
         netloc = parse_url(url).netloc
         if netloc:

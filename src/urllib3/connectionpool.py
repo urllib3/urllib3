@@ -780,7 +780,11 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
             # separate copy so redirects and retries don't inherit them.
             outgoing_headers = headers
             if self.proxy is not None and conn.proxy_is_forwarding:
-                outgoing_headers = outgoing_headers.copy()  # type: ignore[attr-defined]
+                # Merging through an HTTPHeaderDict keeps a proxy header from
+                # being sent next to a differently-cased request header of the
+                # same name, since field names are case-insensitive
+                # (RFC 9110, Section 5.1).
+                outgoing_headers = HTTPHeaderDict(outgoing_headers)
                 outgoing_headers.update(self.proxy_headers)
 
             # Make the request on the HTTPConnection object
