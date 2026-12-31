@@ -355,6 +355,30 @@ class TestResponse:
         assert r.read() == b""
         assert r.read() == b""
 
+    def test_read_unencoded_full_block_skips_decoded_buffer(self) -> None:
+        response = HTTPResponse(BytesIO(b"foo"), preload_content=False)
+
+        with (
+            mock.patch.object(response._decoded_buffer, "put") as put,
+            mock.patch.object(response._decoded_buffer, "get") as get,
+        ):
+            assert response.read(3) == b"foo"
+
+        put.assert_not_called()
+        get.assert_not_called()
+
+    def test_read_unencoded_short_reads_preserve_remainder(self) -> None:
+        class ShortReadBytesIO(BytesIO):
+            def read(self, amount: int | None = None) -> bytes:
+                if amount is not None and amount >= 0:
+                    amount = min(amount, 3)
+                return super().read(amount)
+
+        response = HTTPResponse(ShortReadBytesIO(b"abcdef"), preload_content=False)
+
+        assert response.read(5) == b"abcde"
+        assert response.read(5) == b"f"
+
     @pytest.mark.parametrize("read_args", ((), (None,), (-1,)))
     def test_reference_read_until_eof(self, read_args: tuple[typing.Any, ...]) -> None:
         fp = BytesIO(b"foo")
