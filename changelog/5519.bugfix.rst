@@ -1,0 +1,1 @@
+Fixed file-like and iterable request bodies being sent as their string representation on Emscripten.
