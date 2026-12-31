@@ -875,7 +875,11 @@ class TestHTTPProxyManager(HypercornDummyProxyTestCase):
                 conn.connect()
                 assert isinstance(conn.sock, ssl.SSLSocket)
                 assert conn.sock.context is ssl_context
-                assert ssl_context.verify_mode == ssl.CERT_REQUIRED
+                assert conn.proxy_is_verified
+                # The pool's 'cert_reqs' is applied to the caller's context for
+                # the handshake and then handed back, so the context is left as
+                # it was built.
+                assert ssl_context.verify_mode == ssl.CERT_NONE
 
     @requires_network()
     def test_https_proxy_to_http_target_ssl_context_fallback(self) -> None:
