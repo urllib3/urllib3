@@ -1,0 +1,5 @@
+Fixed ``PoolManager.urlopen()`` and ``HTTPConnectionPool.urlopen()`` not
+removing headers listed in ``Retry.remove_headers_on_redirect`` on cross-host
+redirects when the header names were given as ``bytes``. Names given as
+``bytes`` in ``Retry.remove_headers_on_redirect`` itself are now decoded as
+well.
