@@ -1,0 +1,1 @@
+Fixed repeated request headers being reduced to their last value on Emscripten.

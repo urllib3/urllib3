@@ -15,8 +15,12 @@ class EmscriptenRequest:
     timeout: float = 0
     decode_content: bool = True
 
-    def set_header(self, name: str, value: str) -> None:
-        self.headers[name.capitalize()] = value
+    def add_header(self, name: str, value: str) -> None:
+        name = name.capitalize()
+        if name in self.headers:
+            # JavaScript gets one value per name, so join repeated headers.
+            value = f"{self.headers[name]}, {value}"
+        self.headers[name] = value
 
     def set_body(self, body: _TYPE_BODY | None) -> None:
         self.body = body
