@@ -547,7 +547,10 @@ class ProxyManager(PoolManager):
 
     :param proxy_ssl_context:
         The proxy SSL context is used to establish the TLS connection to the
-        proxy when using HTTPS proxies.
+        proxy when using HTTPS proxies. urllib3 may modify it in place during
+        connection setup. Use separate contexts when the allowed HTTP versions
+        or TLS policies differ, or when using different libraries.
+        See :ref:`custom_ssl_contexts`.
 
     :param use_forwarding_for_https:
         (Defaults to False) If set to True will forward requests to the HTTPS

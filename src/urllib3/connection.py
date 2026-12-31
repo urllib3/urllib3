@@ -698,6 +698,12 @@ class HTTPSConnection(HTTPConnection):
     """
     Many of the parameters to this constructor are passed to the underlying SSL
     socket by means of :py:func:`urllib3.util.ssl_wrap_socket`.
+
+    :param ssl_context:
+        An SSL context for the connection. urllib3 may modify it in place
+        during connection setup. Use separate contexts when the allowed HTTP
+        versions or TLS policies differ, or when using different libraries.
+        See :ref:`custom_ssl_contexts`.
     """
 
     default_port = port_by_scheme["https"]  # type: ignore[misc]
