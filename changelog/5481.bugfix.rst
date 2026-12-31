@@ -1,0 +1,1 @@
+Fixed a ``UnicodeDecodeError`` that was raised for an unencrypted client key file with non-ASCII bytes, such as the ``friendlyName`` written by ``openssl pkcs12``.
