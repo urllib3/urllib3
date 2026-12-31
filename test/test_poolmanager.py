@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gc
 import socket
+import typing
 from test import resolvesLocalhostFQDN
 from unittest import mock
 from unittest.mock import MagicMock, patch
@@ -10,14 +11,16 @@ import pytest
 
 from urllib3 import connection_from_url
 from urllib3.connectionpool import HTTPSConnectionPool
-from urllib3.exceptions import LocationValueError
+from urllib3.exceptions import LocationValueError, MaxRetryError
 from urllib3.poolmanager import (
     _DEFAULT_BLOCKSIZE,
     PoolKey,
     PoolManager,
     key_fn_by_scheme,
 )
+from urllib3.response import HTTPResponse
 from urllib3.util import retry, timeout
+from urllib3.util.retry import Retry
 from urllib3.util.url import Url
 
 
@@ -540,3 +543,211 @@ class TestPoolManager:
 
         # Connection should be closed, because reference to pool_1 is gone.
         assert conn_queue.qsize() == 0
+
+    @staticmethod
+    def _make_scripted_pool(
+        plan: list[tuple[int, dict[str, str], bytes]],
+        pool_retries: Retry | bool | int | None = None,
+    ) -> tuple[PoolManager, list[str], typing.Any]:
+        seen: list[str] = []
+        pm_kw: dict[str, typing.Any] = {}
+        if pool_retries is not None:
+            pm_kw["retries"] = pool_retries
+        pm = PoolManager(**pm_kw)
+        pool = pm.connection_from_url("http://example.com/")
+        idx = 0
+
+        def fake_make_request(
+            conn: typing.Any,
+            method: str,
+            url: str,
+            *args: typing.Any,
+            **kwargs: typing.Any,
+        ) -> HTTPResponse:
+            nonlocal idx
+            seen.append(url)
+            status, headers, body = plan[idx]
+            idx += 1
+            return HTTPResponse(
+                body=body,
+                headers=headers,
+                status=status,
+                preload_content=True,
+                retries=kwargs.get("retries"),
+                request_method=method,
+                request_url=url,
+            )
+
+        return (
+            pm,
+            seen,
+            mock.patch.object(pool, "_make_request", side_effect=fake_make_request),
+        )
+
+    def test_redirect_preserves_explicit_retry_budget(self) -> None:
+        pm, seen, patcher = self._make_scripted_pool(
+            [
+                (503, {}, b""),
+                (503, {}, b""),
+                (302, {"Location": "/step2"}, b""),
+                (200, {}, b"ok"),
+            ]
+        )
+        with patcher, pytest.raises(MaxRetryError):
+            pm.request(
+                "GET",
+                "http://example.com/step1",
+                retries=Retry(total=2, status_forcelist=[503]),
+            )
+        assert seen == ["/step1", "/step1", "/step1"]
+
+    def test_redirect_preserves_response_retries_across_multiple_hops(self) -> None:
+        pm, seen, patcher = self._make_scripted_pool(
+            [
+                (302, {"Location": "/step2"}, b""),
+                (503, {"Retry-After": "0"}, b""),
+                (302, {"Location": "/step3"}, b""),
+                (200, {}, b"ok"),
+            ]
+        )
+        with patcher:
+            r = pm.request("GET", "http://example.com/step1")
+        assert r.status == 200
+        assert r.retries is not None
+        assert r.retries.total == 0
+        assert [h.status for h in r.retries.history] == [302, 503, 302]
+        assert seen == ["/step1", "/step2", "/step2", "/step3"]
+
+        pm, seen, patcher = self._make_scripted_pool(
+            [
+                (302, {"Location": "/step2"}, b""),
+                (503, {"Retry-After": "0"}, b""),
+                (503, {"Retry-After": "0"}, b""),
+                (302, {"Location": "/step3"}, b""),
+                (200, {}, b"ok"),
+            ]
+        )
+        with patcher, pytest.raises(MaxRetryError):
+            pm.request("GET", "http://example.com/step1")
+        assert len(seen) == 4
+
+    def test_redirect_preserves_int_and_bool_retries(self) -> None:
+        pm, seen, patcher = self._make_scripted_pool(
+            [
+                (503, {"Retry-After": "0"}, b""),
+                (302, {"Location": "/step2"}, b""),
+                (200, {}, b"ok"),
+            ]
+        )
+        with patcher:
+            r = pm.request("GET", "http://example.com/step1", retries=2)
+        assert r.status == 200
+        assert r.retries is not None
+        assert r.retries.total == 0
+        assert [h.status for h in r.retries.history] == [503, 302]
+        assert seen == ["/step1", "/step1", "/step2"]
+
+        pm, seen, patcher = self._make_scripted_pool(
+            [
+                (503, {"Retry-After": "0"}, b""),
+                (503, {"Retry-After": "0"}, b""),
+                (302, {"Location": "/step2"}, b""),
+                (200, {}, b"ok"),
+            ]
+        )
+        with patcher, pytest.raises(MaxRetryError):
+            pm.request("GET", "http://example.com/step1", retries=2)
+        assert len(seen) == 3
+
+        pm, seen, patcher = self._make_scripted_pool(
+            [
+                (302, {"Location": "/step2"}, b""),
+                (200, {}, b"ok"),
+            ]
+        )
+        with patcher:
+            r = pm.request("GET", "http://example.com/step1", retries=2, redirect=False)
+        assert r.status == 302
+        assert seen == ["/step1"]
+        assert r.retries is not None
+        assert r.retries.redirect == 0
+        assert r.retries.raise_on_redirect is False
+
+        pm, seen, patcher = self._make_scripted_pool(
+            [
+                (302, {"Location": "/step2"}, b""),
+                (200, {}, b"ok"),
+            ]
+        )
+        with patcher:
+            r = pm.request("GET", "http://example.com/step1", retries=False)
+        assert r.status == 302
+        assert seen == ["/step1"]
+
+    def test_redirect_preserves_pool_retries_when_per_request_retries_is_none(
+        self,
+    ) -> None:
+        pm, seen, patcher = self._make_scripted_pool(
+            [
+                (302, {"Location": "/step2"}, b""),
+                (503, {}, b""),
+                (302, {"Location": "/step3"}, b""),
+                (200, {}, b"ok"),
+            ],
+            pool_retries=Retry(total=3, status_forcelist=[503]),
+        )
+        with patcher:
+            r = pm.request("GET", "http://example.com/step1", retries=None)
+        assert r.status == 200
+        assert r.retries is not None
+        assert r.retries.total == 0
+        assert [h.status for h in r.retries.history] == [302, 503, 302]
+        assert seen == ["/step1", "/step2", "/step2", "/step3"]
+
+    @pytest.mark.parametrize(
+        ("request_retries", "expected_total"),
+        [(Retry(total=1), 0), (None, 2)],
+    )
+    def test_redirect_fallback_when_response_retries_is_none(
+        self,
+        request_retries: Retry | None,
+        expected_total: int,
+    ) -> None:
+        pm = PoolManager()
+        pool = pm.connection_from_url("http://example.com/")
+        calls = 0
+
+        def fake_urlopen(
+            method: str,
+            url: str,
+            *args: typing.Any,
+            **kwargs: typing.Any,
+        ) -> HTTPResponse:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return HTTPResponse(
+                    body=b"",
+                    headers={"Location": "/step2"},
+                    status=302,
+                    preload_content=True,
+                    retries=None,
+                )
+            return HTTPResponse(
+                body=b"ok",
+                headers={},
+                status=200,
+                preload_content=True,
+                retries=kwargs.get("retries"),
+            )
+
+        req_kw: dict[str, typing.Any] = {}
+        if request_retries is not None:
+            req_kw["retries"] = request_retries
+
+        with mock.patch.object(pool, "urlopen", side_effect=fake_urlopen):
+            r = pm.request("GET", "http://example.com/step1", **req_kw)
+        assert r.status == 200
+        assert r.retries is not None
+        assert r.retries.total == expected_total
+        assert calls == 2

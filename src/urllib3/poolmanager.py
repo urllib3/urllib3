@@ -465,6 +465,9 @@ class PoolManager(RequestMethods):
         if "headers" not in kw:
             kw["headers"] = self.headers
 
+        if kw.get("retries") is not None:
+            kw["retries"] = Retry.from_int(kw["retries"], redirect=redirect)
+
         if self._proxy_requires_url_absolute_form(u):
             # Strip the fragment here but let the connection pool normalize the URL
             # to avoid decoding IPv6 zone identifiers twice.
@@ -491,11 +494,9 @@ class PoolManager(RequestMethods):
             kw["body_pos"] = None
             kw["headers"] = HTTPHeaderDict(kw["headers"])._prepare_for_method_change()
 
-        retries = kw.get("retries", response.retries)
-        if not isinstance(retries, Retry):
-            retries = Retry.from_int(
-                retries, redirect=redirect, default=response.retries
-            )
+        retries = response.retries
+        if retries is None:
+            retries = Retry.from_int(kw.get("retries"), redirect=redirect)
 
         # Strip headers marked as unsafe to forward to the redirected location,
         # along with Host, which ProxyManager._set_proxy_headers() derives from
