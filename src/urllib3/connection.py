@@ -267,21 +267,16 @@ class HTTPProtocolHelper(BaseProtocolHelper):
         # object later. TODO: Remove this in favor of a real
         # HTTP lifecycle mechanism.
 
-        # We have to store these before we call .request()
+        # We have to store these before we send the request
         # because sometimes we can still salvage a response
         # off the wire even if we aren't able to completely
         # send the request body.
-        stream = Stream(self.conn)
-        stream.stream_id = 1  # always a single stream for HTTP/1.1
-        self._pending_response = (
-            stream,
-            _ResponseOptions(
-                request_method=method,
-                request_url=url,
-                preload_content=preload_content,
-                decode_content=decode_content,
-                enforce_content_length=enforce_content_length,
-            ),
+        response_options = _ResponseOptions(
+            request_method=method,
+            request_url=url,
+            preload_content=preload_content,
+            decode_content=decode_content,
+            enforce_content_length=enforce_content_length,
         )
 
         if headers is None:
@@ -292,6 +287,12 @@ class HTTPProtocolHelper(BaseProtocolHelper):
         self.conn.putrequest(
             method, url, skip_accept_encoding=skip_accept_encoding, skip_host=skip_host
         )
+
+        # Nothing has been sent yet. Since putrequest() didn't raise
+        # CannotSendRequest, we can mark the new request as pending.
+        stream = Stream(self.conn)
+        stream.stream_id = 1  # always a single stream for HTTP/1.1
+        self._pending_response = (stream, response_options)
 
         # Transform the body into an iterable of sendall()-able chunks
         # and detect if an explicit Content-Length is doable.
@@ -412,9 +413,14 @@ class HTTPProtocolHelper(BaseProtocolHelper):
         return 1 if self._pending_response else 0
 
     def is_stream_closed(self, stream: Stream | None = None) -> bool:
-        if stream is None or stream.stream_id != 1:  # Defensive:
+        if stream is None:
             return False
-        return False if self._pending_response else True
+        return not (self._pending_response and stream == self._pending_response[0])
+
+    def close_stream(self, stream: Stream | None = None) -> None:
+        if stream is None or self.is_stream_closed(stream):
+            return
+        self.conn.close()
 
 
 class HTTPConnection(_HTTPConnection):
@@ -527,8 +533,7 @@ class HTTPConnection(_HTTPConnection):
 
             self._protocol_helper = HTTP2ProtocolHelper(self)
 
-        # we keep track of the stream for the first request issued, to use as
-        # a default when a stream isn't given explicitly
+        # HTTP/2 uses the last returned stream when no handle is given.
         self._last_stream: Stream | None = None
 
     def __str__(self) -> str:
@@ -920,7 +925,8 @@ class HTTPConnection(_HTTPConnection):
             decode_content=decode_content,
             enforce_content_length=enforce_content_length,
         )
-        self._last_stream = stream
+        if self._protocol_helper.name != "http1":
+            self._last_stream = stream
         return stream
 
     def request_chunked(
@@ -959,8 +965,11 @@ class HTTPConnection(_HTTPConnection):
 
         If a request has not been sent or if a previous response has not be handled, ResponseNotReady is raised. If the HTTP response indicates that the connection should be closed, then it will be closed before the response is returned. When the connection is closed, the underlying socket is closed.
 
-        If a stream is not provided, then the response for the last stream that was created us returned.
+        If a stream is not provided, HTTP/1.1 uses the pending exchange and
+        HTTP/2 uses the last stream returned by request().
         """
+        if self._protocol_helper.name == "http1":
+            return self._protocol_helper.getresponse(stream=stream)
         return self._protocol_helper.getresponse(stream=stream or self._last_stream)
 
 

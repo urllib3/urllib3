@@ -4,6 +4,7 @@ import datetime
 import socket
 import typing
 from http.client import HTTPMessage, ResponseNotReady
+from io import BytesIO
 from unittest import mock
 
 import pytest
@@ -445,6 +446,37 @@ class TestConnection:
 
             assert resp.status == 202
             assert resp.headers["some-header"] == "some-value"
+
+    def test_413_response_after_broken_pipe_on_reused_connection(self) -> None:
+        sock = mock.Mock()
+        sock.makefile.side_effect = [
+            BytesIO(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"),
+            BytesIO(b"HTTP/1.1 413 Too Large\r\nContent-Length: 9\r\n\r\nToo large"),
+        ]
+
+        def sendall(data: bytes) -> None:
+            if data == b"upload":
+                raise BrokenPipeError()
+
+        sock.sendall.side_effect = sendall
+        with mock.patch(
+            "urllib3.util.connection.create_connection", return_value=sock
+        ) as connect:
+            conn = HTTPConnection("example.test")
+            conn.request("GET", "/")
+            assert conn._last_stream is None
+            assert conn.getresponse().status == 200
+
+            with pytest.raises(BrokenPipeError):
+                conn.request("POST", "/", body=b"upload")
+            response = conn.getresponse()
+            assert conn._last_stream is None
+            conn.close()
+
+        connect.assert_called_once()
+        sock.sendall.assert_called_with(b"upload")
+        assert response.status == 413
+        assert response.data == b"Too large"
 
     def test_invalid_stream(self) -> None:
         with (
