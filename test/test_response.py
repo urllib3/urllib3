@@ -10,7 +10,7 @@ import typing
 import zlib
 from base64 import b64decode
 from http.client import IncompleteRead as httplib_IncompleteRead
-from io import BufferedReader, BytesIO, TextIOWrapper
+from io import BufferedReader, BytesIO, RawIOBase, TextIOWrapper
 from test import LONG_TIMEOUT, onlyBrotli, onlyZstd
 from unittest import mock
 
@@ -2274,6 +2274,39 @@ class TestResponse:
             actual_stream.append(chunk)
 
         assert actual_stream == expected_stream
+
+    def test__iter__uses_read1_for_uncompressed_non_chunked_response(self) -> None:
+        class FragmentedRawIO(RawIOBase):
+            def __init__(self, fragments: list[bytes]) -> None:
+                self.fragments = fragments
+                self.read_calls = 0
+
+            def readable(self) -> bool:
+                return True
+
+            def readinto(self, buffer: typing.Any) -> int:
+                self.read_calls += 1
+                if not self.fragments:
+                    return 0
+                fragment = self.fragments.pop(0)
+                buffer[: len(fragment)] = fragment
+                return len(fragment)
+
+        fragments = [b'{"t":"A"}\n', b'{"t":"B"}\n', b'{"t":"C"}\n']
+        raw = FragmentedRawIO(fragments.copy())
+        response = HTTPResponse(
+            BufferedReader(raw, buffer_size=65536),
+            headers={"content-length": str(sum(map(len, fragments)))},
+            preload_content=False,
+        )
+
+        iterator = iter(response)
+        # BufferedReader.read() fills its request, while read1() returns the
+        # first body fragment that is already available.
+        assert next(iterator) == fragments[0]
+        assert raw.read_calls == 1
+        assert raw.fragments == fragments[1:]
+        assert list(iterator) == fragments[1:]
 
     def test__iter__decode_content(self) -> None:
         def stream() -> typing.Generator[bytes]:

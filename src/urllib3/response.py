@@ -1538,14 +1538,39 @@ class HTTPResponse(BaseHTTPResponse):
 
     def __iter__(self) -> typing.Iterator[bytes]:
         buffer: list[bytes] = []
-        for chunk in self.stream(decode_content=True):
+
+        # ``read`` may wait for the requested amount of data even when a
+        # complete line is already available.  For an uncompressed,
+        # non-chunked response, ``read1`` can return the bytes currently
+        # buffered by the underlying response instead.  Keep the existing
+        # streaming path for compressed and chunked responses, where ``read1``
+        # cannot preserve the framing or decoder behavior.
+        use_read1 = False
+        if self._fp is not None and not self.chunked:
+            self._init_decoder()
+            use_read1 = self._decoder is None and hasattr(self._fp, "read1")
+
+        if use_read1:
+
+            def read1_chunks() -> typing.Iterator[bytes]:
+                while True:
+                    chunk = self.read1(_READ_CHUNK_SIZE, decode_content=True)
+                    if not chunk:
+                        break
+                    yield chunk
+
+            source = read1_chunks()
+        else:
+            source = self.stream(decode_content=True)
+
+        for chunk in source:
             if b"\n" in chunk:
-                chunks = chunk.split(b"\n")
-                yield b"".join(buffer) + chunks[0] + b"\n"
-                for x in chunks[1:-1]:
+                parts = chunk.split(b"\n")
+                yield b"".join(buffer) + parts[0] + b"\n"
+                for x in parts[1:-1]:
                     yield x + b"\n"
-                if chunks[-1]:
-                    buffer = [chunks[-1]]
+                if parts[-1]:
+                    buffer = [parts[-1]]
                 else:
                     buffer = []
             else:
