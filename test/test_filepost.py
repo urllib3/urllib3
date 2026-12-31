@@ -94,6 +94,74 @@ class TestMultipartEncoding:
 
         assert content_type == "multipart/form-data; boundary=" + str(BOUNDARY)
 
+    def test_no_filename(self) -> None:
+        expected = (
+            b"--" + BOUNDARY_BYTES + b"\r\n"
+            b'Content-Disposition: form-data; name="k"\r\n'
+            b"Content-Type: application/octet-stream\r\n"
+            b"\r\n"
+            b"v\r\n"
+            b"--" + BOUNDARY_BYTES + b"--\r\n"
+        )
+        expected_content_type = "multipart/form-data; boundary=" + str(BOUNDARY)
+
+        encoded, content_type = encode_multipart_formdata(
+            [("k", (None, b"v"))], boundary=BOUNDARY
+        )
+        assert encoded == expected
+        assert content_type == expected_content_type
+
+        encoded, content_type = encode_multipart_formdata(
+            {"k": (None, "v")}, boundary=BOUNDARY
+        )
+        assert encoded == expected
+        assert content_type == expected_content_type
+
+    def test_no_filename_explicit_content_type(self) -> None:
+        expected = (
+            b"--" + BOUNDARY_BYTES + b"\r\n"
+            b'Content-Disposition: form-data; name="metadata"\r\n'
+            b"Content-Type: application/json\r\n"
+            b"\r\n"
+            b"{}\r\n"
+            b"--" + BOUNDARY_BYTES + b"--\r\n"
+        )
+        expected_content_type = "multipart/form-data; boundary=" + str(BOUNDARY)
+
+        encoded, content_type = encode_multipart_formdata(
+            {"metadata": (None, b"{}", "application/json")}, boundary=BOUNDARY
+        )
+        assert encoded == expected
+        assert content_type == expected_content_type
+
+        encoded, content_type = encode_multipart_formdata(
+            [("metadata", (None, "{}", "application/json"))], boundary=BOUNDARY
+        )
+        assert encoded == expected
+        assert content_type == expected_content_type
+
+        encoded, content_type = encode_multipart_formdata(
+            {
+                "metadata": (None, b"{}", "application/json"),
+                "file": ("somefile.txt", b"v"),
+            },
+            boundary=BOUNDARY,
+        )
+        assert encoded == (
+            b"--" + BOUNDARY_BYTES + b"\r\n"
+            b'Content-Disposition: form-data; name="metadata"\r\n'
+            b"Content-Type: application/json\r\n"
+            b"\r\n"
+            b"{}\r\n"
+            b"--" + BOUNDARY_BYTES + b"\r\n"
+            b'Content-Disposition: form-data; name="file"; filename="somefile.txt"\r\n'
+            b"Content-Type: text/plain\r\n"
+            b"\r\n"
+            b"v\r\n"
+            b"--" + BOUNDARY_BYTES + b"--\r\n"
+        )
+        assert content_type == expected_content_type
+
     def test_request_fields(self) -> None:
         fields = [
             RequestField(

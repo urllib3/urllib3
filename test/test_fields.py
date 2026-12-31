@@ -110,6 +110,47 @@ class TestRequestField:
         cd = field.headers["Content-Disposition"]
         assert cd == 'form-data; name="file"; filename="スキー旅行.txt"'
 
+    def test_from_tuples_no_filename(self) -> None:
+        field_bytes = RequestField.from_tuples("file", (None, b"data"))
+        assert field_bytes.data == b"data"
+        assert (
+            field_bytes.render_headers()
+            == 'Content-Disposition: form-data; name="file"\r\n'
+            "Content-Type: application/octet-stream\r\n"
+            "\r\n"
+        )
+
+        field_str = RequestField.from_tuples("file", (None, "data"))
+        assert field_str.data == "data"
+        assert (
+            field_str.render_headers()
+            == 'Content-Disposition: form-data; name="file"\r\n'
+            "Content-Type: application/octet-stream\r\n"
+            "\r\n"
+        )
+
+        typed_bytes = RequestField.from_tuples(
+            "metadata", (None, b"{}", "application/json")
+        )
+        assert typed_bytes.data == b"{}"
+        assert (
+            typed_bytes.render_headers()
+            == 'Content-Disposition: form-data; name="metadata"\r\n'
+            "Content-Type: application/json\r\n"
+            "\r\n"
+        )
+
+        typed_str = RequestField.from_tuples(
+            "metadata", (None, "{}", "application/json")
+        )
+        assert typed_str.data == "{}"
+        assert (
+            typed_str.render_headers()
+            == 'Content-Disposition: form-data; name="metadata"\r\n'
+            "Content-Type: application/json\r\n"
+            "\r\n"
+        )
+
     def test_from_tuples_rfc2231(self) -> None:
         with pytest.deprecated_call(match=r"urllib3 v3\.0"):
             field = RequestField.from_tuples(
