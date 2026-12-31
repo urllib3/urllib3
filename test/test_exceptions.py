@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import io
 import pickle
 import socket
@@ -25,6 +26,7 @@ from urllib3.exceptions import (
     ReadTimeoutError,
 )
 from urllib3.response import HTTPResponse
+from urllib3.util import Retry
 
 
 class TestPickle:
@@ -67,6 +69,24 @@ class TestPickle:
         if hasattr(exception, "_reason"):
             # reason is likely an exception so do string comparison instead
             assert str(exception._reason) == str(result._reason)  # type: ignore[attr-defined]
+
+    @pytest.mark.parametrize("retries", [Retry(total=2), 0, 3])
+    def test_host_changed_error_keeps_retries(self, retries: Retry | int) -> None:
+        error = HostChangedError(HTTPConnectionPool("localhost"), "/demo", retries)
+
+        for restored in (
+            pickle.loads(pickle.dumps(error)),
+            copy.copy(error),
+            copy.deepcopy(error),
+        ):
+            assert isinstance(restored, HostChangedError)
+            assert type(restored.retries) is type(retries)
+            if isinstance(retries, int):
+                assert restored.retries == retries
+            else:
+                assert repr(restored.retries) == repr(retries)
+            assert restored.url == "/demo"
+            assert error._message in str(restored)
 
     def test_invalid_chunk_length(self) -> None:
         response = HTTPResponse(
