@@ -3,6 +3,7 @@ from __future__ import annotations
 import socket
 from unittest import mock
 
+import h2.events
 import pytest
 
 from urllib3.connection import _get_default_user_agent
@@ -384,3 +385,47 @@ class TestHTTP2Connection:
         )
 
         close_connection.assert_called_with()
+
+    @staticmethod
+    def _response_conn(
+        events: list[h2.events.Event], recv: bytes = b"data"
+    ) -> HTTP2Connection:
+        conn = HTTP2Connection("example.com")
+        conn.sock = mock.MagicMock(recv=mock.Mock(return_value=recv))
+        conn._request_url = "/"
+        conn._h2_conn._obj.receive_data = mock.Mock(return_value=events)  # type: ignore[method-assign]
+        conn._h2_conn._obj.data_to_send = mock.Mock(return_value=b"")  # type: ignore[method-assign]
+        return conn
+
+    def test_getresponse_latin1_header_value(self) -> None:
+        received = h2.events.ResponseReceived(stream_id=1)
+        received.headers = [(b":status", b"200"), (b"x-name", b"caf\xe9")]
+        conn = self._response_conn([received, h2.events.StreamEnded(stream_id=1)])
+
+        response = conn.getresponse()
+
+        assert response.status == 200
+        assert response.headers["x-name"] == "caf\xe9"
+
+    def test_getresponse_eof_raises(self) -> None:
+        conn = self._response_conn([], recv=b"")
+        with pytest.raises(ConnectionError, match="before the HTTP/2 response"):
+            conn.getresponse()
+
+    @pytest.mark.parametrize(
+        ["event", "message"],
+        [
+            (h2.events.StreamReset(stream_id=1), "reset by remote server"),
+            (h2.events.ConnectionTerminated(), "Connection terminated"),
+            (
+                h2.events.StreamEnded(stream_id=1),
+                "before an HTTP/2 response was received",
+            ),
+        ],
+    )
+    def test_getresponse_without_response_raises(
+        self, event: h2.events.Event, message: str
+    ) -> None:
+        conn = self._response_conn([event])
+        with pytest.raises(ConnectionError, match=message):
+            conn.getresponse()
