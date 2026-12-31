@@ -655,6 +655,8 @@ To enable this simply define environment variable `SSLKEYLOGFILE`:
 Then configure the key logfile in `Wireshark <https://wireshark.org>`_, see
 `Wireshark TLS Decryption <https://wiki.wireshark.org/TLS#TLS_Decryption>`_ for instructions.
 
+.. _custom_ssl_contexts:
+
 Custom SSL Contexts
 -------------------
 
@@ -686,12 +688,14 @@ Note that this is different from passing an ``options`` argument to
 :func:`~urllib3.util.create_urllib3_context` because we don't overwrite
 the default options: we only add a new one.
 
-.. warning::
+.. note::
 
-    urllib3 may modify a supplied ``ssl_context`` in place. Connection setup can
-    change its ``verify_mode`` and ``check_hostname``, and can load its trust
-    store, client certificate, and ALPN configuration. A context reused with a
-    different TLS policy, or outside urllib3, can therefore retain a weakened
-    configuration. Use a separate
-    :class:`ssl.SSLContext <python:ssl.SSLContext>` for each TLS policy and avoid
-    sharing it across libraries.
+    urllib3 may modify a supplied ``ssl_context`` in place. During connection
+    setup, urllib3 can change ``verify_mode`` and ``check_hostname``, load
+    additional CA certificates and a client certificate, and override the
+    configured ALPN protocols. Use separate
+    :class:`ssl.SSLContext <python:ssl.SSLContext>` objects when the allowed
+    HTTP versions differ. For example, use separate contexts for connections
+    that only allow HTTP/1.1 and connections that allow HTTP/2. Also, use
+    separate contexts for different TLS policies or libraries because a reused
+    context can retain a weakened or incompatible configuration.
