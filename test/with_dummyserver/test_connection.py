@@ -204,7 +204,9 @@ def test_putheader_failure_leaves_no_pending_response(
 ) -> None:
     with contextlib.closing(h11_pool._get_conn()) as conn:
         with (
-            mock.patch.object(conn, "putheader", side_effect=ValueError("header error")),
+            mock.patch.object(
+                conn, "putheader", side_effect=ValueError("header error")
+            ),
             pytest.raises(ValueError, match="header error"),
         ):
             conn.request("GET", "/")
