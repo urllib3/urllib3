@@ -288,12 +288,6 @@ class HTTPProtocolHelper(BaseProtocolHelper):
             method, url, skip_accept_encoding=skip_accept_encoding, skip_host=skip_host
         )
 
-        # Nothing has been sent yet. Since putrequest() didn't raise
-        # CannotSendRequest, we can mark the new request as pending.
-        stream = Stream(self.conn)
-        stream.stream_id = 1  # always a single stream for HTTP/1.1
-        self._pending_response = (stream, response_options)
-
         # Transform the body into an iterable of sendall()-able chunks
         # and detect if an explicit Content-Length is doable.
         chunks_and_cl = body_to_chunks(
@@ -330,6 +324,12 @@ class HTTPProtocolHelper(BaseProtocolHelper):
             self.conn.putheader("User-Agent", _get_default_user_agent())
         for header, value in headers.items():
             self.conn.putheader(header, value)
+
+        # Record the pending response before endheaders() first writes
+        # to the socket.
+        stream = Stream(self.conn)
+        stream.stream_id = 1  # always a single stream for HTTP/1.1
+        self._pending_response = (stream, response_options)
         self.conn.endheaders()
 
         # If we're given a body we start sending that in chunks.

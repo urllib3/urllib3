@@ -187,7 +187,7 @@ def test_http1_stream_ownership(h11_pool: HTTPConnectionPool) -> None:
             conn.getresponse()
 
 
-def test_request_that_failed_before_send_preserves_previous_response(
+def test_putrequest_failure_preserves_pending_previous_response(
     pool: HTTPConnectionPool,
 ) -> None:
     with contextlib.closing(pool._get_conn()) as conn:
@@ -197,6 +197,21 @@ def test_request_that_failed_before_send_preserves_previous_response(
         response = conn.getresponse()
         assert response.status == 200
         assert response.data == b"/echo_uri/first?"
+
+
+def test_putheader_failure_leaves_no_pending_response(
+    h11_pool: HTTPConnectionPool,
+) -> None:
+    with contextlib.closing(h11_pool._get_conn()) as conn:
+        with (
+            mock.patch.object(conn, "putheader", side_effect=ValueError("header error")),
+            pytest.raises(ValueError, match="header error"),
+        ):
+            conn.request("GET", "/")
+
+        assert conn.num_streams() == 0
+        with pytest.raises(ResponseNotReady):
+            conn.getresponse()
 
 
 def test_parallel_streams(h2_pool: HTTPConnectionPool) -> None:
