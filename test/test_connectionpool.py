@@ -400,11 +400,27 @@ class TestConnectionPool:
 
                 assert pool.pool is None
 
-                # Accessing pool.pool will raise AttributeError, which will get
-                # caught and will close conn1
+                # pool.pool is None, so conn1 will be closed
                 pool._put_conn(conn1)
 
             assert conn1_close.called is True
+
+    def test_put_conn_pool_closed_while_discarding(self) -> None:
+        """
+        If the pool is closed while a surplus connection is being discarded,
+        the connection is still discarded without an error.
+        """
+        pool = HTTPConnectionPool(host="localhost", maxsize=1, block=False)
+        conn1 = pool._get_conn()
+        conn2 = pool._get_conn()
+        pool._put_conn(conn1)
+
+        # Stands in for another thread that closes the pool at this point.
+        with patch.object(conn2, "close", side_effect=pool.close) as conn2_close:
+            pool._put_conn(conn2)
+
+        assert conn2_close.called is True
+        assert pool.pool is None
 
     def test_exception_str(self) -> None:
         assert (
