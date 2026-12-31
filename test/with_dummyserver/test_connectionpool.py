@@ -1450,6 +1450,17 @@ class TestRetryAfter(DualHypercornDummyServerTestCase):
             assert r.status == 200
             assert delta < 1
 
+    def test_redirect_after_not_respected(self, pool_factory: PoolFactory) -> None:
+        with pool_factory(self.host, self.port) as pool:
+            with mock.patch("time.sleep") as sleep_mock:
+                r = pool.request(
+                    "GET",
+                    "/redirect_after",
+                    retries=Retry(respect_retry_after_header=False),
+                )
+            assert r.status == 200
+            sleep_mock.assert_not_called()
+
 
 class TestFileBodiesOnRetryOrRedirect(DualHypercornDummyServerTestCase):
     @pytest.mark.usefixtures("reset_retry_state")
