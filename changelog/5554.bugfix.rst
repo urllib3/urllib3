@@ -1,0 +1,1 @@
+Fixed an ``AttributeError`` raised when a connection was released to a full ``HTTPConnectionPool`` while another thread was closing the pool.
