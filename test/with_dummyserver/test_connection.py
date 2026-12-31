@@ -3,13 +3,14 @@ from __future__ import annotations
 import contextlib
 import sys
 import typing
-from http.client import ResponseNotReady
+from http.client import CannotSendRequest, ResponseNotReady
 from unittest import mock
 
 import pytest
 
 from dummyserver.testcase import HypercornDummyServerTestCase as server
 from urllib3 import HTTPConnectionPool
+from urllib3.exceptions import ProtocolError
 from urllib3.response import HTTPResponse
 
 # See https://github.com/python/cpython/issues/146211
@@ -23,14 +24,33 @@ _MISSING_TUNNEL_CONTROL_CHAR_FIX = (
 )
 
 
-@pytest.fixture()
-def pool() -> typing.Generator[HTTPConnectionPool]:
+@pytest.fixture(
+    params=[
+        pytest.param({"http1": True, "http2": False}, id="http1-only"),
+        pytest.param({"http1": False, "http2": True}, id="http2-only"),
+    ]
+)
+def pool(request: pytest.FixtureRequest) -> typing.Generator[HTTPConnectionPool]:
     server.setup_class()
 
-    with HTTPConnectionPool(server.host, server.port) as pool:
+    with HTTPConnectionPool(server.host, server.port, **request.param) as pool:
         yield pool
 
     server.teardown_class()
+
+
+@pytest.fixture()
+def h11_pool(pool: HTTPConnectionPool) -> typing.Generator[HTTPConnectionPool]:
+    if pool.conn_kw.get("http2"):
+        pytest.skip(reason="HTTP/2 connection pool does not need to be tested")
+    yield pool
+
+
+@pytest.fixture()
+def h2_pool(pool: HTTPConnectionPool) -> typing.Generator[HTTPConnectionPool]:
+    if pool.conn_kw.get("http1"):
+        pytest.skip(reason="HTTP/1.1 connection pool does not need to be tested")
+    yield pool
 
 
 def test_returns_urllib3_HTTPResponse(pool: HTTPConnectionPool) -> None:
@@ -118,8 +138,150 @@ def test_connection_state_properties(pool: HTTPConnectionPool) -> None:
     assert conn.proxy_is_verified is None
 
 
-def test_set_tunnel_is_reset(pool: HTTPConnectionPool) -> None:
+def test_serial_streams(pool: HTTPConnectionPool) -> None:
     conn = pool._get_conn()
+    assert conn.num_streams() == 0
+    stream = conn.request("GET", "/")
+    assert conn.num_streams() == 1
+    assert not stream.is_closed()
+    resp = conn.getresponse()
+    assert conn.num_streams() == 0
+    assert stream.is_closed()
+    stream = conn.request("GET", "/", preload_content=False)
+    assert conn.num_streams() == 1
+    assert not stream.is_closed()
+    resp = stream.getresponse()
+    if stream.is_closed():
+        assert conn.num_streams() == 0
+    else:
+        assert conn.num_streams() == 1
+    resp.read()
+    assert conn.num_streams() == 0
+    assert stream.is_closed()
+    conn.close()
+
+
+def test_http1_stream_ownership(h11_pool: HTTPConnectionPool) -> None:
+    with contextlib.closing(h11_pool._get_conn()) as conn:
+        first = conn.request("GET", "/echo_uri/one")
+        assert first.getresponse().data == b"/echo_uri/one?"
+
+        second = conn.request("GET", "/echo_uri/two")
+        assert not conn.is_stream_closed()
+        # Both handles share ID 1. The first must stay closed.
+        assert first.is_closed()
+        first.close()
+
+        # The second response is still unread. Rejecting a third
+        # request must leave it available.
+        with pytest.raises(CannotSendRequest):
+            conn.request("GET", "/")
+        assert second.getresponse().data == b"/echo_uri/two?"
+
+        # Closing the active handle discards its unread response.
+        active = conn.request("GET", "/")
+        active.close()
+        assert active.is_closed()
+        assert conn.is_closed
+        with pytest.raises(ResponseNotReady):
+            conn.getresponse()
+
+
+def test_putrequest_failure_preserves_pending_previous_response(
+    pool: HTTPConnectionPool,
+) -> None:
+    with contextlib.closing(pool._get_conn()) as conn:
+        conn.request("GET", "/echo_uri/first")
+        with pytest.raises(ValueError, match="Method cannot contain"):
+            conn.request("BAD METHOD", "/echo_uri/second")
+        response = conn.getresponse()
+        assert response.status == 200
+        assert response.data == b"/echo_uri/first?"
+
+
+def test_putheader_failure_leaves_no_pending_response(
+    h11_pool: HTTPConnectionPool,
+) -> None:
+    with contextlib.closing(h11_pool._get_conn()) as conn:
+        with (
+            mock.patch.object(
+                conn, "putheader", side_effect=ValueError("header error")
+            ),
+            pytest.raises(ValueError, match="header error"),
+        ):
+            conn.request("GET", "/")
+
+        assert conn.num_streams() == 0
+        with pytest.raises(ResponseNotReady):
+            conn.getresponse()
+
+
+def test_parallel_streams(h2_pool: HTTPConnectionPool) -> None:
+    conn = h2_pool._get_conn()
+    assert conn.num_streams() == 0
+    stream1 = conn.request("GET", "/")
+    assert conn.num_streams() == 1
+    assert not stream1.is_closed()
+    resp1 = conn.getresponse()
+    assert resp1.status == 200
+    assert conn.num_streams() == 0
+    assert stream1.is_closed()
+    stream2 = conn.request("GET", "/")
+    assert conn.num_streams() == 1
+    stream3 = conn.request("GET", "/", preload_content=False)
+    assert conn.num_streams() == 2
+    resp2 = stream2.getresponse()
+    assert resp2.status == 200
+    assert conn.num_streams() == 1
+    assert conn.is_stream_closed(stream2)
+    assert not conn.is_stream_closed(stream3)
+    stream3.close()
+    assert conn.num_streams() == 0
+    assert stream2.is_closed()
+    assert stream3.is_closed()
+    stream4 = conn.request("GET", "/", preload_content=False)
+    assert conn.num_streams() == 1
+    assert not stream4.is_closed()
+    resp4 = conn.getresponse(stream4)
+    assert conn.num_streams() == 1
+    assert not stream4.is_closed()
+    resp4.read()
+    assert conn.num_streams() == 0
+    assert stream4.is_closed()
+    conn.close()
+
+
+def test_response_closes_after_eof(h2_pool: HTTPConnectionPool) -> None:
+    conn = h2_pool._get_conn()
+    stream = conn.request("GET", "/")
+    resp = stream.getresponse()
+    assert resp.closed
+    assert stream.is_closed()
+    assert stream.stream_id is None
+    conn.close()
+
+
+def test_response_after_connection_closed(pool: HTTPConnectionPool) -> None:
+    conn = pool._get_conn()
+    conn.request("GET", "/", preload_content=False)
+    resp1 = conn.getresponse()
+    conn.close()
+    conn.request("POST", "/echo", body=b"foo", preload_content=False)
+    resp2 = conn.getresponse()
+    assert resp1.closed
+    resp1.close()  # close anyway to make sure resp2 isn't affected
+    with pytest.raises(
+        ProtocolError, match="IncompleteRead.*0 bytes read, 13 more expected"
+    ):
+        resp1.read(1)
+    assert not resp2.closed
+    assert resp2.data == b"foo"
+    resp2.close()
+    conn.close()
+
+
+def test_set_tunnel_is_reset(h11_pool: HTTPConnectionPool) -> None:
+    conn = h11_pool._get_conn()
 
     assert conn.is_closed is True
     assert conn.is_connected is False
@@ -140,8 +302,8 @@ def test_set_tunnel_is_reset(pool: HTTPConnectionPool) -> None:
     assert conn._tunnel_scheme is None  # type: ignore[attr-defined]
 
 
-def test_invalid_tunnel_scheme(pool: HTTPConnectionPool) -> None:
-    conn = pool._get_conn()
+def test_invalid_tunnel_scheme(h11_pool: HTTPConnectionPool) -> None:
+    conn = h11_pool._get_conn()
 
     with pytest.raises(ValueError) as e:
         conn.set_tunnel(host="host", port=8080, scheme="socks")
@@ -177,9 +339,9 @@ def test_invalid_tunnel_scheme(pool: HTTPConnectionPool) -> None:
     reason="Control characters in tunnel headers not rejected in older Python versions",
 )
 def test_invalid_tunnel_headers(
-    pool: HTTPConnectionPool, name: str, value: str
+    h11_pool: HTTPConnectionPool, name: str, value: str
 ) -> None:
-    conn = pool._get_conn()
+    conn = h11_pool._get_conn()
     conn.set_tunnel("tunnel", headers={name: value})
     with pytest.raises(ValueError, match="Invalid header"):
         conn.connect()
@@ -200,8 +362,8 @@ def test_invalid_tunnel_headers(
     _MISSING_TUNNEL_CONTROL_CHAR_FIX,
     reason="Control characters in tunnel host not rejected in older Python versions",
 )
-def test_invalid_tunnel_host(pool: HTTPConnectionPool, tunnel_host: str) -> None:
-    conn = pool._get_conn()
+def test_invalid_tunnel_host(h11_pool: HTTPConnectionPool, tunnel_host: str) -> None:
+    conn = h11_pool._get_conn()
     conn.set_tunnel(tunnel_host)
     with pytest.raises(
         ValueError, match="Tunnel host can't contain control characters"
