@@ -705,7 +705,11 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         else:
             parsed_url = parse_url(url)
             destination_scheme = parsed_url.scheme
-            url = to_str(parsed_url._replace(fragment=None).url)
+            # RFC 9110 section 4.2.4 forbids generating the userinfo
+            # subcomponent in a request target. urllib3 never authenticates
+            # with it, so drop it instead of handing it to the origin or the
+            # forwarding proxy in the absolute-form request line.
+            url = to_str(parsed_url._replace(auth=None, fragment=None).url)
 
         if headers is None:
             headers = self.headers
