@@ -705,7 +705,11 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         else:
             parsed_url = parse_url(url)
             destination_scheme = parsed_url.scheme
-            url = to_str(parsed_url._replace(fragment=None).url)
+            # RFC 9110 section 4.2.4 forbids generating the userinfo
+            # subcomponent in a request target. urllib3 never authenticates
+            # with it, so drop it instead of handing it to the origin or the
+            # forwarding proxy in the absolute-form request line.
+            url = to_str(parsed_url._replace(auth=None, fragment=None).url)
 
         if headers is None:
             headers = self.headers
@@ -736,13 +740,6 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         http_tunnel_required = connection_requires_http_tunnel(
             self.proxy, self.proxy_config, destination_scheme
         )
-
-        # Merge the proxy headers. Only done when not using HTTP CONNECT. We
-        # have to copy the headers dict so we can safely change it without those
-        # changes being reflected in anyone else's copy.
-        if not http_tunnel_required:
-            headers = headers.copy()  # type: ignore[attr-defined]
-            headers.update(self.proxy_headers)  # type: ignore[union-attr]
 
         # Must keep the exception bound to a separate variable or else Python 3
         # complains about UnboundLocalError.
@@ -778,6 +775,14 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
             # mess.
             response_conn = conn if not release_conn else None
 
+            # An HTTP redirect can reuse an HTTPS tunnel, so the URL alone
+            # doesn't tell us whether to add proxy headers. Keep them in a
+            # separate copy so redirects and retries don't inherit them.
+            outgoing_headers = headers
+            if self.proxy is not None and conn.proxy_is_forwarding:
+                outgoing_headers = outgoing_headers.copy()  # type: ignore[attr-defined]
+                outgoing_headers.update(self.proxy_headers)
+
             # Make the request on the HTTPConnection object
             response = self._make_request(
                 conn,
@@ -785,7 +790,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
                 url,
                 timeout=timeout_obj,
                 body=body,
-                headers=headers,
+                headers=outgoing_headers,
                 chunked=chunked,
                 retries=retries,
                 response_conn=response_conn,
@@ -911,9 +916,12 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
             if retries.remove_headers_on_redirect and not self.is_same_host(
                 redirect_location
             ):
-                new_headers = headers.copy()  # type: ignore[union-attr]
+                new_headers = headers.copy()  # type: ignore[attr-defined]
                 for header in headers:
-                    if header.lower() in retries.remove_headers_on_redirect:
+                    if (
+                        to_str(header, "latin-1").lower()
+                        in retries.remove_headers_on_redirect
+                    ):
                         new_headers.pop(header, None)
                 headers = new_headers
 
