@@ -211,8 +211,10 @@ def create_urllib3_context(
         Specific OpenSSL options. These default to ``ssl.OP_NO_SSLv2``,
         ``ssl.OP_NO_SSLv3``, ``ssl.OP_NO_COMPRESSION``, and ``ssl.OP_NO_TICKET``.
     :param ciphers:
-        Which cipher suites to allow the server to select. Defaults to the system configured
-        ciphers.
+        Which cipher suites to allow the server to select. Defaults to the
+        cipher suites configured by :class:`ssl.SSLContext`. CPython typically
+        uses its own default cipher list, which can differ from the system
+        defaults.
     :param verify_flags:
         The flags for certificate verification operations. These default to
         ``ssl.VERIFY_X509_PARTIAL_CHAIN`` and ``ssl.VERIFY_X509_STRICT`` for Python 3.13+.
@@ -262,7 +264,7 @@ def create_urllib3_context(
     if ssl_maximum_version is not None:
         context.maximum_version = ssl_maximum_version
 
-    # Unless we're given ciphers, defer to the system ciphers.
+    # Unless we're given ciphers, use the SSLContext defaults.
     if ciphers:
         context.set_ciphers(ciphers)
 
