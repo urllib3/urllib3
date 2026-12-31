@@ -202,6 +202,12 @@ class LocationParseError(LocationValueError):
 
         self.location = location
 
+    def __reduce__(self) -> _TYPE_REDUCE_RESULT:
+        # For pickling purposes. Without this, the formatted message in
+        # ``args`` is passed back as ``location`` and the prefix is
+        # duplicated on every round trip.
+        return self.__class__, (self.location,)
+
 
 class URLSchemeUnknown(LocationValueError):
     """Raised when a URL input has an unsupported scheme."""
@@ -210,7 +216,13 @@ class URLSchemeUnknown(LocationValueError):
         message = f"Not supported URL scheme {scheme}"
         super().__init__(message)
 
-        self.scheme = scheme
+        self.scheme: str | None = scheme
+
+    def __reduce__(self) -> _TYPE_REDUCE_RESULT:
+        # For pickling purposes. Without this, the formatted message in
+        # ``args`` is passed back as ``scheme`` and the prefix is
+        # duplicated on every round trip.
+        return self.__class__, (self.scheme,)
 
 
 class ResponseError(HTTPError):
@@ -315,6 +327,11 @@ class ProxySchemeUnknown(AssertionError, URLSchemeUnknown):
         else:
             message = f"Proxy URL had unsupported scheme {scheme}, should use http:// or https://"
         super().__init__(message)
+        # Set after super().__init__(): on Python 3.14+ the cooperative
+        # super() chain reaches URLSchemeUnknown.__init__, which would
+        # otherwise overwrite scheme with the formatted message and break
+        # pickling/copying via __reduce__.
+        self.scheme = scheme
 
 
 class ProxySchemeUnsupported(ValueError):
