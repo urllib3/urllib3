@@ -1312,7 +1312,10 @@ class HTTPResponse(BaseHTTPResponse):
                 or (self._decoder and self._decoder.has_unconsumed_tail)
                 or self._has_decoded_content
             ):
-                data = self.read(amt=amt, decode_content=decode_content)
+                if amt is None:
+                    data = self.read1(decode_content=decode_content)
+                else:
+                    data = self.read(amt=amt, decode_content=decode_content)
 
                 if not data:
                     break
