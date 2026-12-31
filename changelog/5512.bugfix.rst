@@ -1,0 +1,1 @@
+Fixed ``ProxyManager`` initialization when passed an ``HTTPConnectionPool`` with an IPv6 host or default port.

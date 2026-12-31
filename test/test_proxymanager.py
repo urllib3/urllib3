@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from urllib3.connection import HTTPSConnection
-from urllib3.connectionpool import HTTPConnectionPool
+from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
 from urllib3.exceptions import (
     LocationParseError,
     MaxRetryError,
@@ -15,7 +15,7 @@ from urllib3.exceptions import (
 from urllib3.poolmanager import ProxyManager
 from urllib3.response import HTTPResponse
 from urllib3.util.retry import Retry
-from urllib3.util.url import parse_url
+from urllib3.util.url import Url, parse_url
 
 from .port_helpers import find_unused_port
 
@@ -99,6 +99,76 @@ class TestProxyManager:
         with ProxyManager("http://proxy:0") as p:
             assert p.proxy is not None
             assert p.proxy.port == 0
+
+    @pytest.mark.parametrize(
+        "pool_cls, host, port, expected",
+        [
+            (
+                HTTPConnectionPool,
+                "localhost",
+                3128,
+                Url(scheme="http", host="localhost", port=3128),
+            ),
+            (
+                HTTPConnectionPool,
+                "localhost",
+                None,
+                Url(scheme="http", host="localhost", port=80),
+            ),
+            (
+                HTTPSConnectionPool,
+                "localhost",
+                None,
+                Url(scheme="https", host="localhost", port=443),
+            ),
+            (
+                HTTPConnectionPool,
+                "localhost",
+                0,
+                Url(scheme="http", host="localhost", port=0),
+            ),
+            (
+                HTTPConnectionPool,
+                "[::1]",
+                3128,
+                Url(scheme="http", host="[::1]", port=3128),
+            ),
+            (
+                HTTPConnectionPool,
+                "::1",
+                3128,
+                Url(scheme="http", host="[::1]", port=3128),
+            ),
+            (
+                HTTPConnectionPool,
+                "[::1]",
+                None,
+                Url(scheme="http", host="[::1]", port=80),
+            ),
+            (
+                HTTPConnectionPool,
+                "[FE80::1%25eth0]",
+                3128,
+                Url(scheme="http", host="[fe80::1%eth0]", port=3128),
+            ),
+            (
+                HTTPConnectionPool,
+                "[fe80::1%2525eth0]",
+                3128,
+                Url(scheme="http", host="[fe80::1%25eth0]", port=3128),
+            ),
+        ],
+    )
+    def test_proxy_url_from_connection_pool(
+        self,
+        pool_cls: type[HTTPConnectionPool],
+        host: str,
+        port: int | None,
+        expected: Url,
+    ) -> None:
+        with pool_cls(host, port=port) as pool:
+            with ProxyManager(pool) as p:  # type: ignore[arg-type]
+                assert p.proxy == expected
 
     def test_invalid_scheme(self) -> None:
         with pytest.raises(AssertionError):
