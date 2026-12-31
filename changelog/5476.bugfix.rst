@@ -1,0 +1,1 @@
+Bounded the memory used by the deflate decoder while detecting the stream format, so a server sending endless empty deflate blocks could no longer exhaust client memory during a bounded read.

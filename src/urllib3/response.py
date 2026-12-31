@@ -80,6 +80,17 @@ class ContentDecoder:
 
 
 class DeflateDecoder(ContentDecoder):
+    # Upper bound for the data buffered while deciding between the zlib
+    # (RFC 1950) and raw deflate (RFC 1951) formats. The buffered data is
+    # only needed to replay the stream through a raw deflate decompressor
+    # if the zlib attempt fails, which happens on the header check or as
+    # soon as output is produced. A stream that produces no output for
+    # longer than this (for example, endless empty sync-flush blocks from
+    # a malicious or broken server) must not be buffered without bound
+    # during a bounded read, so past this point we commit to the zlib
+    # format and drop the buffer.
+    _MAX_FIRST_TRY_BUFFER = 2**16
+
     def __init__(self) -> None:
         self._first_try = True
         self._first_try_data = b""
@@ -117,7 +128,7 @@ class DeflateDecoder(ContentDecoder):
         self._first_try_data += data
         try:
             decompressed = self._obj.decompress(data, max_length=max_length)
-            if decompressed:
+            if decompressed or len(self._first_try_data) > self._MAX_FIRST_TRY_BUFFER:
                 self._first_try = False
                 self._first_try_data = b""
             return decompressed
