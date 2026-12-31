@@ -47,6 +47,24 @@ class TestRequestField:
             "\r\n"
         )
 
+    def test_make_multipart_overrides_differently_cased_headers(self) -> None:
+        # Header names are case-insensitive: a caller-supplied
+        # "content-type" must not survive next to the "Content-Type"
+        # that make_multipart() sets, or the part carries it twice.
+        field = RequestField(
+            "somename",
+            "data",
+            headers={"content-type": "text/plain", "x-custom": "1"},
+        )
+        field.make_multipart(content_type="application/json")
+        assert (
+            field.render_headers()
+            == 'Content-Disposition: form-data; name="somename"\r\n'
+            "Content-Type: application/json\r\n"
+            "x-custom: 1\r\n"
+            "\r\n"
+        )
+
     def test_make_multipart_empty_filename(self) -> None:
         field = RequestField("somename", "data", "")
         field.make_multipart(content_type="application/octet-stream")

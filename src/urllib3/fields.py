@@ -336,6 +336,16 @@ class RequestField:
             ]
         )
 
+        # Header names are case-insensitive, so overriding must drop
+        # any differently-cased spelling the caller supplied, or the
+        # part would carry the header twice (e.g. a user-supplied
+        # "content-type" next to the "Content-Type" set here).
+        overridden = {"content-disposition", "content-type", "content-location"}
+        self.headers = {
+            name: value
+            for name, value in self.headers.items()
+            if name.lower() not in overridden
+        }
         self.headers["Content-Disposition"] = content_disposition
         self.headers["Content-Type"] = content_type
         self.headers["Content-Location"] = content_location
