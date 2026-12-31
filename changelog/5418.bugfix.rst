@@ -1,0 +1,1 @@
+Fixed ``HTTPResponse.json()`` raising on a UTF-8 byte order mark.

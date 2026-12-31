@@ -566,7 +566,7 @@ class BaseHTTPResponse(io.IOBase):
 
         :returns: The body of the HTTP response as a Python object.
         """
-        data = self.data.decode("utf-8")
+        data = self.data.decode("utf-8-sig")
         return _json.loads(data)
 
     @property
