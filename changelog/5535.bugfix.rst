@@ -1,0 +1,1 @@
+Fixed ``HTTPResponse(body=b"").data`` returning ``None`` instead of ``b""``.

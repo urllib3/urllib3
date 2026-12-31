@@ -212,6 +212,12 @@ def sock() -> typing.Generator[socket.socket]:
 
 
 class TestResponse:
+    def test_empty_bytes_body(self) -> None:
+        r = HTTPResponse(b"")
+        assert r._body == b""
+        assert r.data == b""
+        assert r._body == b""
+
     def test_cache_content(self) -> None:
         r = HTTPResponse(b"foo")
         assert r._body == b"foo"
