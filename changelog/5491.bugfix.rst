@@ -1,0 +1,1 @@
+Fixed ``HTTPResponse.read_chunked()`` and ``HTTPResponse.stream()`` so that a chunked response with a ``Content-Encoding`` header is decoded when ``decode_content`` is left as ``None``, matching ``read()`` and ``read1()``.

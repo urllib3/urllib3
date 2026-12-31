@@ -1949,6 +1949,21 @@ class TestResponse:
 
         assert b"foobar" == data
 
+    def test_mock_gzipped_transfer_encoding_chunked_decoded_by_default(self) -> None:
+        """Chunked responses decode when decode_content is left as None."""
+        compress = zlib.compressobj(6, zlib.DEFLATED, 16 + zlib.MAX_WBITS)
+        data = compress.compress(b"foobar") + compress.flush()
+        chunks = [data[i : i + 2] for i in range(0, len(data), 2)]
+
+        for read in ("stream", "read_chunked"):
+            fp = MockChunkedEncodingResponse(list(chunks))
+            r = httplib.HTTPResponse(MockSock)  # type: ignore[arg-type]
+            r.fp = fp  # type: ignore[assignment]
+            headers = {"transfer-encoding": "chunked", "content-encoding": "gzip"}
+            resp = HTTPResponse(r, preload_content=False, headers=headers)
+            body = b"".join(getattr(resp, read)())
+            assert body == b"foobar"
+
     def test_mock_transfer_encoding_chunked_custom_read(self) -> None:
         stream = [b"foooo", b"bbbbaaaaar"]
         fp = MockChunkedEncodingResponse(stream)
