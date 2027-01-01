@@ -541,3 +541,47 @@ class TestPoolManager:
 
         # Connection should be closed, because reference to pool_1 is gone.
         assert conn_queue.qsize() == 0
+
+    @pytest.mark.parametrize(
+        ("url", "expected_url"),
+        [
+            (
+                "http://example.com/search",
+                "http://example.com/search?page=2",
+            ),
+            (
+                "http://example.com/search?q=old",
+                "http://example.com/search?q=old&page=2",
+            ),
+            (
+                "http://example.com/search?q=old#top",
+                "http://example.com/search?q=old&page=2#top",
+            ),
+            (
+                "http://example.com/search#top",
+                "http://example.com/search?page=2#top",
+            ),
+            (
+                "http://example.com/search?",
+                "http://example.com/search?page=2",
+            ),
+            (
+                "http://example.com/search?q=old&",
+                "http://example.com/search?q=old&page=2",
+            ),
+            (
+                "http://example.com/search#top?x=1",
+                "http://example.com/search?page=2#top?x=1",
+            ),
+        ],
+    )
+    def test_request_encode_url_merges_fields_with_existing_url(
+        self, url: str, expected_url: str
+    ) -> None:
+        with PoolManager() as manager:
+            with patch.object(
+                PoolManager, "urlopen", return_value=MagicMock()
+            ) as urlopen:
+                manager.request_encode_url("GET", url, fields={"page": "2"})
+
+        assert urlopen.call_args[0][1] == expected_url
