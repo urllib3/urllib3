@@ -1,0 +1,1 @@
+Fixed Windows type checking for optional polling and signal interfaces and the annotation of ``HTTPConnection.default_socket_options``.

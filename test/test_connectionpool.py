@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import http.client as httplib
 import queue
 import ssl
@@ -61,6 +62,39 @@ class TestConnectionPool:
     Tests in this suite should exercise the ConnectionPool functionality
     without actually making any network requests or connections.
     """
+
+    @pytest.mark.parametrize("number", [errno.EIO, errno.EINVAL])
+    def test_request_oserror_is_reraised(self, number: int) -> None:
+        error = OSError(number, "request failed")
+        conn = HTTPConnection("localhost")
+        with HTTPConnectionPool("localhost") as pool:
+            with (
+                patch.object(conn, "request", side_effect=error),
+                patch.object(conn, "getresponse") as getresponse,
+            ):
+                with pytest.raises(OSError) as caught:
+                    pool._make_request(conn, "GET", "/")
+                assert caught.value is error
+                getresponse.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            OSError(errno.EPROTOTYPE, "prototype"),
+            OSError(errno.ECONNRESET, "reset"),
+            BrokenPipeError(errno.EPIPE, "broken pipe"),
+        ],
+    )
+    def test_request_error_allows_response(self, error: OSError) -> None:
+        conn = HTTPConnection("localhost")
+        response = HTTPResponse(body=b"ok", status=200)
+        with HTTPConnectionPool("localhost") as pool:
+            with (
+                patch.object(conn, "request", side_effect=error),
+                patch.object(conn, "getresponse", return_value=response) as getresponse,
+            ):
+                assert pool._make_request(conn, "GET", "/") is response
+                getresponse.assert_called_once_with()
 
     @pytest.mark.parametrize(
         "a, b",
