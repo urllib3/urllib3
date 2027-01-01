@@ -1,34 +1,34 @@
 repos:
   - repo: https://github.com/asottile/pyupgrade
-    rev: 75992aaa40730136014f34227e0135f63fc951b4 # frozen: v3.21.2
+    rev: f22ea0651f4355c655cc581f67813c991c74a312 # frozen: v3.22.0
     hooks:
       - id: pyupgrade
         args: ["--py310-plus"]
 
   - repo: https://github.com/psf/black-pre-commit-mirror
-    rev: 4160603246a6b365d4a2af661c6d71b0a0f50478 # frozen: 26.5.1
+    rev: 0982bca89b7560234c1b1ff8f3144ef4165c232c # frozen: 26.12.0
     hooks:
       - id: black
         args: ["--target-version", "py310"]
 
   - repo: https://github.com/PyCQA/isort
-    rev: 131f4adcd5582bfc53928ab0d740eceb8b506b6c # frozen: 9.0.1
+    rev: 9f905615631c545f5aea2516508109350d1d2f7d # frozen: 9.0.2
     hooks:
       - id: isort
 
   - repo: https://github.com/PyCQA/flake8
-    rev: 7eccf20b526fe4f2230bf9afeeef2fc9f97faf8d # frozen: 7.4.1
+    rev: 1c7fec1973ed3a7c192dbe1e96906fbbd1dbe49e # frozen: 7.5.0
     hooks:
       - id: flake8
         additional_dependencies: [flake8-2020]
 
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 9b16a472943852b803af3785c45041dcf10b9f12 # frozen: 0.12.18
+    rev: 9c045ec19dc98040ec6b39dc18b1939e9640187a # frozen: 0.14.0
     hooks:
       - id: uv-lock
 
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
-    rev: fa412071e4f5d44d44f9e365f4676f9df92456a2 # frozen: v1.30.1
+    rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8 # frozen: v1.33.1
     hooks:
       - id: zizmor
 
@@ -42,15 +42,15 @@ repos:
         types_or: [javascript]
 
   - repo: https://github.com/pre-commit/mirrors-eslint
-    rev: 809d037d62978decc620b5a55e8ee5b8b54d8d65 # frozen: v10.11.0
+    rev: 918ba831e73a40eaa71797a31018d05e1a04a772 # frozen: v10.17.0
     hooks:
       - id: eslint
         args: ["--fix"]
         additional_dependencies:
           # Configuring additional dependencies replaces the hook defaults,
           # so ESLint itself must be included explicitly.
-          - "eslint@10.11.0"
+          - "eslint@10.17.0"
           # ESLint 10 flat config provides recommended rules and worker globals
           # through these separate packages.
           - "@eslint/js@10.0.1"
-          - "globals@17.12.0"
+          - "globals@17.15.1"
