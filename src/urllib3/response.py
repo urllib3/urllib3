@@ -795,6 +795,12 @@ class HTTPResponse(BaseHTTPResponse):
 
         self._body = None
         self._uncached_read_occurred = False
+        # Set once the body is read through http.client (read/read1/
+        # readline/readlines), whose chunk tracking then owns the
+        # position inside a chunk. read_chunked() must not switch back
+        # to urllib3's own chunk reader after that, or it would treat
+        # the unread remainder of the chunk as a chunk size line.
+        self._httplib_read_occurred = False
         self._fp: _HttplibHTTPResponse | None = None
         self._original_response = original_response
         self._fp_bytes_read = 0
@@ -1061,6 +1067,9 @@ class HTTPResponse(BaseHTTPResponse):
         if self._fp is None:
             return None  # type: ignore[return-value]
 
+        if amt != 0:
+            self._httplib_read_occurred = True
+
         fp_closed = getattr(self._fp, "closed", False)
 
         with self._error_catcher():
@@ -1283,6 +1292,27 @@ class HTTPResponse(BaseHTTPResponse):
             return self._decoded_buffer.get_all()
         return self._decoded_buffer.get(amt)
 
+    def readlines(self, hint: int = -1) -> list[bytes]:
+        # io.IOBase.readlines() iterates via __iter__, whose generator
+        # reads whole chunks from the connection. Stopping early because
+        # of a positive hint would discard the lines already read into
+        # that generator, so read line by line until the hint is met.
+        # The unhinted path keeps the buffered iteration; if a hinted
+        # call already read part of a chunk through http.client,
+        # read_chunked() falls back to read() instead of misparsing
+        # the remainder of that chunk (see _httplib_read_occurred).
+        if hint <= 0:
+            return list(self)
+        lines: list[bytes] = []
+        total = 0
+        while total < hint:
+            line = self.readline()
+            if not line:
+                break
+            lines.append(line)
+            total += len(line)
+        return lines
+
     def stream(
         self, amt: int | None = _READ_CHUNK_SIZE, decode_content: bool | None = None
     ) -> typing.Generator[bytes]:
@@ -1479,6 +1509,22 @@ class HTTPResponse(BaseHTTPResponse):
                 # Negative numbers and `None` should be treated the same,
                 # but httplib handles only `None` correctly.
                 amt = None
+
+            if self._httplib_read_occurred and self.chunk_left is None:
+                # The body was partially read through http.client (for
+                # example readlines(hint) or readline()), so http.client
+                # owns the position inside the current chunk. Keep
+                # reading through it via read() rather than switching to
+                # urllib3's chunk reader, which would treat the unread
+                # remainder of the chunk as a chunk size line.
+                # decode_content=None means "do not decode" here, unlike
+                # read() where it falls back to self.decode_content.
+                while True:
+                    chunk = self.read(amt=amt, decode_content=bool(decode_content))
+                    if not chunk:
+                        break
+                    yield chunk
+                return
 
             while True:
                 # First, check if any data is left in the decoder's buffer.
