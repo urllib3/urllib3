@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import select
 import signal
 import threading
 import time
@@ -18,6 +19,19 @@ from urllib3.util.wait import (
     wait_for_write,
 )
 
+if typing.TYPE_CHECKING:
+
+    class _IntervalTimerSignal(typing.Protocol):
+        SIGALRM: int
+        ITIMER_REAL: int
+
+        def setitimer(
+            self, which: int, seconds: float, interval: float = 0, /
+        ) -> tuple[float, float]: ...
+
+
+_signal_timer = typing.cast("_IntervalTimerSignal", signal)
+
 TYPE_SOCKET_PAIR = tuple[socket, socket]
 TYPE_WAIT_FOR = typing.Callable[..., bool]
 
@@ -34,11 +48,11 @@ def ignore_sigalrm() -> typing.Generator[None]:
     if not hasattr(signal, "setitimer"):
         yield
         return
-    old_handler = signal.signal(signal.SIGALRM, signal.SIG_IGN)
+    old_handler = signal.signal(_signal_timer.SIGALRM, signal.SIG_IGN)
     try:
         yield
     finally:
-        signal.signal(signal.SIGALRM, old_handler)
+        signal.signal(_signal_timer.SIGALRM, old_handler)
 
 
 @pytest.fixture
@@ -98,6 +112,49 @@ def test_wait_for_socket(wfs: TYPE_WAIT_FOR, spair: TYPE_SOCKET_PAIR) -> None:
         wfs(b, read=True)
 
 
+def test_poll_detection_after_import(monkeypatch: pytest.MonkeyPatch) -> None:
+    class WorkingPoll:
+        def poll(self, timeout: float) -> list[tuple[int, int]]:
+            assert timeout == 0
+            return []
+
+    monkeypatch.setattr(select, "poll", WorkingPoll, raising=False)
+    assert _have_working_poll()
+
+    def broken_poll() -> typing.NoReturn:
+        raise OSError("poll unavailable")
+
+    monkeypatch.setattr(select, "poll", broken_poll)
+    assert not _have_working_poll()
+    monkeypatch.delattr(select, "poll")
+    assert not _have_working_poll()
+
+
+@pytest.mark.parametrize(
+    "read,write,mask", [(True, False, 1), (False, True, 4), (True, True, 5)]
+)
+def test_monkeypatched_poll(
+    monkeypatch: pytest.MonkeyPatch,
+    spair: TYPE_SOCKET_PAIR,
+    read: bool,
+    write: bool,
+    mask: int,
+) -> None:
+    class WorkingPoll:
+        def register(self, sock: socket, eventmask: int) -> None:
+            assert sock is spair[0]
+            assert eventmask == mask
+
+        def poll(self, timeout: float | None) -> list[tuple[int, int]]:
+            assert timeout == 250
+            return [(spair[0].fileno(), mask)]
+
+    monkeypatch.setattr(select, "poll", WorkingPoll, raising=False)
+    monkeypatch.setattr(select, "POLLIN", 1, raising=False)
+    monkeypatch.setattr(select, "POLLOUT", 4, raising=False)
+    assert poll_wait_for_socket(spair[0], read=read, write=write, timeout=0.25)
+
+
 def test_wait_for_read_write(spair: TYPE_SOCKET_PAIR) -> None:
     a, b = spair
 
@@ -128,26 +185,26 @@ def test_eintr(wfs: TYPE_WAIT_FOR, spair: TYPE_SOCKET_PAIR) -> None:
     interrupt_count = [0]
 
     def handler(sig: int, frame: FrameType | None) -> typing.Any:
-        assert sig == signal.SIGALRM
+        assert sig == _signal_timer.SIGALRM
         interrupt_count[0] += 1
 
-    old_handler = signal.signal(signal.SIGALRM, handler)
+    old_handler = signal.signal(_signal_timer.SIGALRM, handler)
     try:
         assert not wfs(a, read=True, timeout=0)
         start = time.monotonic()
         try:
             # Start delivering SIGALRM 10 times per second
-            signal.setitimer(signal.ITIMER_REAL, 0.1, 0.1)
+            _signal_timer.setitimer(_signal_timer.ITIMER_REAL, 0.1, 0.1)
             # Sleep for 1 second (we hope!)
             wfs(a, read=True, timeout=1)
         finally:
             # Stop delivering SIGALRM
-            signal.setitimer(signal.ITIMER_REAL, 0)
+            _signal_timer.setitimer(_signal_timer.ITIMER_REAL, 0)
         end = time.monotonic()
         dur = end - start
         assert 0.9 < dur < 3
     finally:
-        signal.signal(signal.SIGALRM, old_handler)
+        signal.signal(_signal_timer.SIGALRM, old_handler)
 
     assert interrupt_count[0] > 0
 
@@ -159,17 +216,17 @@ def test_eintr_zero_timeout(wfs: TYPE_WAIT_FOR, spair: TYPE_SOCKET_PAIR) -> None
     interrupt_count = [0]
 
     def handler(sig: int, frame: FrameType | None) -> typing.Any:
-        assert sig == signal.SIGALRM
+        assert sig == _signal_timer.SIGALRM
         interrupt_count[0] += 1
 
-    old_handler = signal.signal(signal.SIGALRM, handler)
+    old_handler = signal.signal(_signal_timer.SIGALRM, handler)
     try:
         assert not wfs(a, read=True, timeout=0)
         try:
             # Start delivering SIGALRM 1000 times per second,
             # to trigger race conditions such as
             # https://github.com/urllib3/urllib3/issues/1396.
-            signal.setitimer(signal.ITIMER_REAL, 0.001, 0.001)
+            _signal_timer.setitimer(_signal_timer.ITIMER_REAL, 0.001, 0.001)
             # Hammer the system call for a while to trigger the
             # race.
             end = time.monotonic() + 5
@@ -179,9 +236,9 @@ def test_eintr_zero_timeout(wfs: TYPE_WAIT_FOR, spair: TYPE_SOCKET_PAIR) -> None
                     break
         finally:
             # Stop delivering SIGALRM
-            signal.setitimer(signal.ITIMER_REAL, 0)
+            _signal_timer.setitimer(_signal_timer.ITIMER_REAL, 0)
     finally:
-        signal.signal(signal.SIGALRM, old_handler)
+        signal.signal(_signal_timer.SIGALRM, old_handler)
 
     assert interrupt_count[0] > 0
 
@@ -193,32 +250,32 @@ def test_eintr_infinite_timeout(wfs: TYPE_WAIT_FOR, spair: TYPE_SOCKET_PAIR) -> 
     interrupt_count = [0]
 
     def handler(sig: int, frame: FrameType | None) -> typing.Any:
-        assert sig == signal.SIGALRM
+        assert sig == _signal_timer.SIGALRM
         interrupt_count[0] += 1
 
     def make_a_readable_after_one_second() -> None:
         time.sleep(1)
         b.send(b"x")
 
-    old_handler = signal.signal(signal.SIGALRM, handler)
+    old_handler = signal.signal(_signal_timer.SIGALRM, handler)
     try:
         assert not wfs(a, read=True, timeout=0)
         start = time.monotonic()
         try:
             # Start delivering SIGALRM 10 times per second
-            signal.setitimer(signal.ITIMER_REAL, 0.1, 0.1)
+            _signal_timer.setitimer(_signal_timer.ITIMER_REAL, 0.1, 0.1)
             # Sleep for 1 second (we hope!)
             thread = threading.Thread(target=make_a_readable_after_one_second)
             thread.start()
             wfs(a, read=True)
         finally:
             # Stop delivering SIGALRM
-            signal.setitimer(signal.ITIMER_REAL, 0)
+            _signal_timer.setitimer(_signal_timer.ITIMER_REAL, 0)
             thread.join()
         end = time.monotonic()
         dur = end - start
         assert 0.9 < dur < 3
     finally:
-        signal.signal(signal.SIGALRM, old_handler)
+        signal.signal(_signal_timer.SIGALRM, old_handler)
 
     assert interrupt_count[0] > 0

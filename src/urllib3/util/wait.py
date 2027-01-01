@@ -2,7 +2,24 @@ from __future__ import annotations
 
 import select
 import socket
+import typing
 from functools import partial
+
+if typing.TYPE_CHECKING:
+
+    class _Poll(typing.Protocol):
+        def register(self, sock: socket.socket, mask: int, /) -> None: ...
+
+        def poll(self, timeout: float | None, /) -> list[tuple[int, int]]: ...
+
+    class _PollSelect(typing.Protocol):
+        POLLIN: int
+        POLLOUT: int
+
+        def poll(self) -> _Poll: ...
+
+
+_poll_select = typing.cast("_PollSelect", select)
 
 __all__ = ["wait_for_read", "wait_for_write"]
 
@@ -64,10 +81,10 @@ def poll_wait_for_socket(
         raise RuntimeError("must specify at least one of read=True, write=True")
     mask = 0
     if read:
-        mask |= select.POLLIN
+        mask |= _poll_select.POLLIN
     if write:
-        mask |= select.POLLOUT
-    poll_obj = select.poll()
+        mask |= _poll_select.POLLOUT
+    poll_obj = _poll_select.poll()
     poll_obj.register(sock, mask)
 
     # For some reason, poll() takes timeout in milliseconds
@@ -84,7 +101,7 @@ def _have_working_poll() -> bool:
     # to use it, either due to strange configuration or broken monkeypatching
     # from libraries like eventlet/greenlet.
     try:
-        poll_obj = select.poll()
+        poll_obj = _poll_select.poll()
         poll_obj.poll(0)
     except (AttributeError, OSError):
         return False
