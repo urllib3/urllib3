@@ -504,6 +504,9 @@ class HTTPConnection(_HTTPConnection):
         http1: bool = True,
         http2: bool = False,
     ) -> None:
+        if blocksize <= 0:
+            raise ValueError("blocksize must be greater than 0")
+
         super().__init__(
             host=host,
             port=port,
