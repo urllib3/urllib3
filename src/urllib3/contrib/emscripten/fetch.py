@@ -228,7 +228,9 @@ class _StreamingFetcher:
 
     def send(self, request: EmscriptenRequest) -> EmscriptenResponse:
         headers = {
-            k: v for k, v in request.headers.items() if k not in HEADERS_TO_IGNORE
+            k: v
+            for k, v in request.headers.items()
+            if k.lower() not in HEADERS_TO_IGNORE
         }
 
         body = request.body
@@ -563,7 +565,9 @@ def send_jspi_request(
     """
     timeout = request.timeout
     js_abort_controller = js.AbortController.new()
-    headers = {k: v for k, v in request.headers.items() if k not in HEADERS_TO_IGNORE}
+    headers = {
+        k: v for k, v in request.headers.items() if k.lower() not in HEADERS_TO_IGNORE
+    }
     req_body = request.body
     fetch_data = {
         "headers": headers,

@@ -74,7 +74,7 @@ Remediation depends on your system:
   <https://aws.amazon.com/linux/amazon-linux-2023/>`_. Alternatively, you can install OpenSSL 1.1.1
   on Amazon Linux 2 using ``yum install openssl11 openssl11-devel`` and then install Python with a
   tool like pyenv.
-- **Red Hat Enterpritse Linux 7 (RHEL 7)**: Upgrade to RHEL 8 or later.
+- **Red Hat Enterprise Linux 7 (RHEL 7)**: Upgrade to RHEL 8 or later.
 - **Read the Docs**: Upgrade your `configuration file to use Ubuntu 22.04
   <https://docs.readthedocs.io/en/stable/config-file/v2.html>`_ by using ``os: ubuntu-22.04`` in the
   ``build`` section. Feel free to use the `urllib3 configuration
@@ -112,7 +112,7 @@ AttributeError: module 'urllib3.connectionpool' has no attribute 'VerifiedHTTPSC
 
 The ``VerifiedHTTPSConnection`` class has always been documented to be in the
 :mod:`~urllib3.connection` module. It used to be possible to import it from
-:mod:`~urllib3.connectionpool` but that was acccidental and is no longer possible due to a
+:mod:`~urllib3.connectionpool` but that was accidental and is no longer possible due to a
 refactoring in urllib3 2.0.
 
 Note that the new name of this class is :class:`~urllib3.connection.HTTPSConnection`. It can be used
@@ -148,7 +148,7 @@ Reading the output from above, there are two packages which depend on urllib3: `
 While requests supports urllib3 2.x (with the ``<3`` specified), botocore requires urllib3 1.26.x (with the ``<1.27`` version specifier).
 Note that botocore does support urllib3 2.x, but it only supports it on Python 3.10 and later, which mandates OpenSSL 1.1.1+.
 
-It's important to know `urllib3 does not receive security fixes at the moment <#sunsetting-urllib3-1-26-x>`.
+It's important to know `urllib3 1.26.x does not receive security fixes at the moment <#sunsetting-urllib3-1-26-x>`_.
 
 
 Migrating as a package maintainer?
@@ -191,7 +191,7 @@ output to the terminal:
 
 .. code-block:: bash
 
-  # Set PYTHONWARNING=default to show all warnings.
+  # Set PYTHONWARNINGS=default to show all warnings.
   $ export PYTHONWARNINGS="default"
 
   # Run your test suite and look for failures.

@@ -17,7 +17,7 @@ SSLContext = None
 SSLTransport = None
 HAS_NEVER_CHECK_COMMON_NAME = False
 IS_PYOPENSSL = False
-ALPN_PROTOCOLS = ["http/1.1"]
+ALPN_PROTOCOLS: list[str] = []
 
 _TYPE_VERSION_INFO = tuple[int, int, int, str, int]
 
@@ -211,8 +211,10 @@ def create_urllib3_context(
         Specific OpenSSL options. These default to ``ssl.OP_NO_SSLv2``,
         ``ssl.OP_NO_SSLv3``, ``ssl.OP_NO_COMPRESSION``, and ``ssl.OP_NO_TICKET``.
     :param ciphers:
-        Which cipher suites to allow the server to select. Defaults to either system configured
-        ciphers if OpenSSL 1.1.1+, otherwise uses a secure default set of ciphers.
+        Which cipher suites to allow the server to select. Defaults to the
+        cipher suites configured by :class:`ssl.SSLContext`. CPython typically
+        uses its own default cipher list, which can differ from the system
+        defaults.
     :param verify_flags:
         The flags for certificate verification operations. These default to
         ``ssl.VERIFY_X509_PARTIAL_CHAIN`` and ``ssl.VERIFY_X509_STRICT`` for Python 3.13+.
@@ -262,8 +264,7 @@ def create_urllib3_context(
     if ssl_maximum_version is not None:
         context.maximum_version = ssl_maximum_version
 
-    # Unless we're given ciphers defer to either system ciphers in
-    # the case of OpenSSL 1.1.1+ or use our own secure default ciphers.
+    # Unless we're given ciphers, use the SSLContext defaults.
     if ciphers:
         context.set_ciphers(ciphers)
 
@@ -343,6 +344,7 @@ def ssl_wrap_socket(
     key_password: str | None = ...,
     ca_cert_data: None | str | bytes = ...,
     tls_in_tls: typing.Literal[False] = ...,
+    alpn_protocols: list[str] | None = None,
 ) -> ssl.SSLSocket: ...
 
 
@@ -361,6 +363,7 @@ def ssl_wrap_socket(
     key_password: str | None = ...,
     ca_cert_data: None | str | bytes = ...,
     tls_in_tls: bool = ...,
+    alpn_protocols: list[str] | None = None,
 ) -> ssl.SSLSocket | SSLTransportType: ...
 
 
@@ -378,6 +381,7 @@ def ssl_wrap_socket(
     key_password: str | None = None,
     ca_cert_data: None | str | bytes = None,
     tls_in_tls: bool = False,
+    alpn_protocols: list[str] | None = None,
 ) -> ssl.SSLSocket | SSLTransportType:
     """
     All arguments except for server_hostname, ssl_context, tls_in_tls, ca_cert_data and
@@ -389,7 +393,10 @@ def ssl_wrap_socket(
         When SNI is supported, the expected hostname of the certificate
     :param ssl_context:
         A pre-made :class:`SSLContext` object. If none is provided, one will
-        be created using :func:`create_urllib3_context`.
+        be created using :func:`create_urllib3_context`. urllib3 may modify a
+        supplied context in place. Use separate contexts when the allowed HTTP
+        versions or TLS policies differ, or when using different libraries.
+        See :ref:`custom_ssl_contexts`.
     :param ciphers:
         A string of ciphers we wish the client to support.
     :param ca_cert_dir:
@@ -403,6 +410,8 @@ def ssl_wrap_socket(
         passing as the cadata parameter to SSLContext.load_verify_locations()
     :param tls_in_tls:
         Use SSLTransport to wrap the existing socket.
+    :param alpn_protocols:
+        List of supported ALPN protocols.
     """
     context = ssl_context
     if context is None:
@@ -432,7 +441,7 @@ def ssl_wrap_socket(
         else:
             context.load_cert_chain(certfile, keyfile, key_password)
 
-    context.set_alpn_protocols(ALPN_PROTOCOLS)
+    context.set_alpn_protocols(ALPN_PROTOCOLS or alpn_protocols or ["http/1.1"])
 
     ssl_sock = _ssl_wrap_socket_impl(sock, context, tls_in_tls, server_hostname)
     return ssl_sock

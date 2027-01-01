@@ -171,6 +171,7 @@ async def echo_params() -> ResponseReturnValue:
 
 
 @hypercorn_app.route("/headers", methods=["GET", "POST"])
+@pyodide_testing_app.route("/headers")
 async def headers() -> ResponseReturnValue:
     await request.get_data()
     return await make_response(dict(request.headers.items()))

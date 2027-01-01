@@ -2,8 +2,9 @@
 
 ## Reporting a Vulnerability
 
-To report a security vulnerability, please use the [Tidelift security contact](https://tidelift.com/security).
-Tidelift will coordinate the fix and disclosure with maintainers.
+To report a security vulnerability privately, go to
+[GitHub Security Advisories](https://github.com/urllib3/urllib3/security/advisories)
+and select **Report a vulnerability**.
 
 > [!WARNING]
 > Please do **not** file a public GitHub issue for security reports.
@@ -15,6 +16,9 @@ When reporting, if possible, include:
 - Any suggested mitigations
 
 We typically acknowledge reports within a few business days.
+
+We do not have a bug bounty program or pay for reports of bugs or security
+vulnerabilities.
 
 
 ## Supported Versions
@@ -32,10 +36,16 @@ the latest 2.x version.
 
 urllib3 contains two experimental modules: `emscripten` and `http2`.
 
-- **http2**: Issues in the HTTP/2 module are not considered security
-  vulnerabilities and should be opened as public GitHub issues after
-  checking missing features tracked in issue
-  <https://github.com/urllib3/urllib3/issues/3000>.
+- **http2**: We are actively working to bring experimental HTTP/2 support
+  closer to stability. We know it still has issues, so please hold off on
+  submitting bug reports, pull requests, or security reports about HTTP/2
+  until we lift this pause.
+
+  We expect many submissions to overlap with work already underway.
+  Reviewing an influx of unsolicited AI-generated submissions would be
+  especially disruptive and slow us down.
+  We will lift the pause well before HTTP/2 support is stable to give people
+  time to report issues and contribute.
 - **emscripten**: Potential security issues in the `emscripten` module should
   be reported privately. Project maintainers will decide if they qualify as
   security issues to be handled through the standard flow or if they should be
@@ -46,12 +56,8 @@ urllib3 contains two experimental modules: `emscripten` and `http2`.
 
 ## Our Process
 
-We follow the [Tidelift security process](https://support.tidelift.com/hc/en-us/articles/4406287910036-Security-process)
-for coordinated vulnerability disclosure. In brief:
-- Intake and triage: Reports are received privately via Tidelift, validated,
-  and scoped (affected versions, severity).
-- Private coordination: Tidelift facilitates communication between the reporter
-  and the urllib3 maintainers.
+- Intake and triage: We review private reports through GitHub Security Advisories
+  to confirm the issue, find affected versions, and assess severity.
 - Fix and review: We develop, review, and prepare patches (including backports
   to supported versions when appropriate) and mitigation guidance.
 - Timeline and embargo: We agree on a reasonable disclosure timeline based on

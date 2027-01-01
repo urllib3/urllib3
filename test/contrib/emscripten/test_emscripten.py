@@ -40,8 +40,12 @@ def test_index(
         assert urllib3.contrib.emscripten.fetch.has_jspi() == prefer_jspi
         conn = HTTPConnection(host, port)
         url = f"http://{host}:{port}/"
-        conn.request("GET", url)
+        stream = conn.request("GET", url)
+        assert conn.num_streams() == 1
+        assert not stream.is_closed()
         response = conn.getresponse()
+        assert conn.num_streams() == 1
+        assert not stream.is_closed()
         # check methods of response
         assert isinstance(response, BaseHTTPResponse)
         assert response.url == url
@@ -54,6 +58,9 @@ def test_index(
         data2 = response.data  # check that getting data twice works
         decoded2 = data2.decode("utf-8")
         assert decoded1 == decoded2 == "Dummy server!"
+        response.close()
+        assert conn.num_streams() == 0
+        assert stream.is_closed()
 
     pyodide_test(
         selenium_coverage,
@@ -438,6 +445,28 @@ def test_specific_method(
 
 
 @pytest.mark.webworkers
+def test_ignore_user_agent(
+    testserver_http: PyodideServerInfo,
+    run_from_server: ServerRunnerInfo,
+) -> None:
+    url = f"http://{testserver_http.http_host}:{testserver_http.http_port}/headers"
+    worker_code = f"""
+            import urllib3
+            from urllib3.contrib.emscripten.fetch import wait_for_streaming_ready
+
+            await wait_for_streaming_ready()
+            response = urllib3.request(
+                "GET", "{url}", preload_content=False,
+                headers={{"User-Agent": "custom-agent", "Accept": "application/json"}},
+            )
+            headers = {{k.lower(): v for k, v in response.json().items()}}
+            assert headers.get("user-agent") != "custom-agent"
+            assert headers["accept"] == "application/json"
+"""
+    run_from_server.run_webworker(worker_code)
+
+
+@pytest.mark.webworkers
 def test_streaming_download(
     testserver_http: PyodideServerInfo,
     run_from_server: ServerRunnerInfo,
@@ -722,6 +751,7 @@ def test_open_close(
         conn.request("GET", f"http://{host}:{port}/")
         # we never connect to proxy (or if we do, browser handles it)
         assert conn.has_connected_to_proxy is False
+        assert conn.proxy_is_forwarding is False
         # now connection should be open
         assert conn.is_closed is False
         # and should have a response

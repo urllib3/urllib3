@@ -7,7 +7,7 @@ import os
 import re
 import socket
 import sys
-import threading
+import types
 import typing
 import warnings
 from http.client import HTTPConnection as _HTTPConnection
@@ -16,12 +16,12 @@ from http.client import ResponseNotReady
 from socket import timeout as SocketTimeout
 
 if typing.TYPE_CHECKING:
-    from .response import HTTPResponse
+    from ._base_connection import BaseHTTPConnection
+    from .response import BaseHTTPResponse, HTTPResponse
     from .util.ssl_ import _TYPE_PEER_CERT_RET_DICT
     from .util.ssltransport import SSLTransport
 
 from ._collections import HTTPHeaderDict
-from .http2 import probe as http2_probe
 from .util.response import assert_header_parsing
 from .util.timeout import _DEFAULT_TIMEOUT, _TYPE_TIMEOUT, Timeout
 from .util.util import to_str
@@ -48,6 +48,8 @@ from .exceptions import (
     NameResolutionError,
     NewConnectionError,
     ProxyError,
+    SSLError,
+    StreamError,
     SystemTimeWarning,
 )
 from .util import SKIP_HEADER, SKIPPABLE_HEADERS, connection, ssl_
@@ -67,14 +69,13 @@ from .util.url import Url
 ConnectionError = ConnectionError
 BrokenPipeError = BrokenPipeError
 
-
 log = logging.getLogger(__name__)
 
 port_by_scheme = {"http": 80, "https": 443}
 
 # When it comes time to update this value as a part of regular maintenance
 # (ie test_recent_date is failing) update it to ~6 months before the current date.
-RECENT_DATE = datetime.date(2025, 1, 1)
+RECENT_DATE = datetime.date(2026, 7, 1)
 
 _CONTAINS_CONTROL_CHAR_RE = re.compile(r"[^-!#$%&'*+.^_`|~0-9a-zA-Z]")
 # RFC 9110 §5.5: field values must not contain controls other than HTAB
@@ -136,6 +137,309 @@ def _normalize_header_values(
     return header_items
 
 
+class Stream:
+    def __init__(self, conn: BaseHTTPConnection):
+        self.conn: BaseHTTPConnection = conn
+        self.stream_id: int | None = None
+
+    def __enter__(self) -> Stream:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: types.TracebackType | None,
+    ) -> None:
+        if self.stream_id:
+            self.conn.close_stream(self)
+
+    def getresponse(self) -> BaseHTTPResponse:
+        if self.stream_id is None:
+            raise ValueError("Must call `request` first.")
+        return self.conn.getresponse(self)
+
+    def is_closed(self) -> bool:
+        if self.stream_id is None:
+            # the connection is closed
+            return True
+        return self.conn.is_stream_closed(self)
+
+    def close(self) -> None:
+        if self.stream_id is not None:
+            self.conn.close_stream(self)
+
+
+class BaseProtocolHelper:
+    """This is a base helper class dedicated to the protocol specific logic
+    associated with a connection. Putting these actions into helper classes
+    allows the connection to selectively use HTTP/1.1 or HTTP/2.
+    """
+
+    name = "unknown"
+
+    def __init__(self, conn: HTTPConnection):
+        self.conn = conn
+
+    def connect(self) -> None:
+        pass
+
+    def is_connected(self) -> bool:
+        return self.conn.sock is not None
+
+    def request(
+        self,
+        method: str,
+        url: str,
+        body: _TYPE_BODY | None = None,
+        headers: typing.Mapping[str, str] | None = None,
+        *,
+        chunked: bool = False,
+        preload_content: bool = True,
+        decode_content: bool = True,
+        enforce_content_length: bool = True,
+    ) -> Stream:
+        raise NotImplementedError("This method must be implemented in a subclass")
+
+    def getresponse(self, stream: Stream | None = None) -> HTTPResponse:
+        raise NotImplementedError("This method must be implemented in a subclass")
+
+    def putrequest(
+        self,
+        method: str,
+        url: str,
+        skip_host: bool = False,
+        skip_accept_encoding: bool = False,
+        stream: Stream | None = None,
+    ) -> bool:
+        # subclasses must return True to indicate that they have implemented
+        # this method
+        return False
+
+    def putheader(
+        self, header: str, *values: str, stream: Stream | None = None
+    ) -> bool:
+        # subclasses must return True to indicate that they have implemented
+        # this method
+        return False
+
+    def endheaders(
+        self, message_body: typing.Any = None, stream: Stream | None = None
+    ) -> bool:
+        # subclasses must return True to indicate that they have implemented
+        # this method
+        return False
+
+    def send(self, data: typing.Any, stream: Stream | None = None) -> bool:
+        # subclasses must return True to indicate that they have implemented
+        # this method
+        return False
+
+    def num_streams(self) -> int:
+        raise NotImplementedError("This method must be implemented in a subclass")
+
+    def is_stream_closed(self, stream: Stream | None = None) -> bool:
+        raise NotImplementedError("This method must be implemented in a subclass")
+
+    def close_stream(self, stream: Stream | None = None) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+
+class HTTPProtocolHelper(BaseProtocolHelper):
+    """Protocol helper implementation for HTTP/1.1."""
+
+    name = "http1"
+    _pending_response: tuple[Stream, _ResponseOptions] | None
+
+    def __init__(self, conn: HTTPConnection):
+        super().__init__(conn)
+        self._pending_response = None
+
+    def is_connected(self) -> bool:
+        if not super().is_connected():
+            return False
+        return not wait_for_read(self.conn.sock, timeout=0.0)
+
+    def request(
+        self,
+        method: str,
+        url: str,
+        body: _TYPE_BODY | None = None,
+        headers: typing.Mapping[str, str] | None = None,
+        *,
+        chunked: bool = False,
+        preload_content: bool = True,
+        decode_content: bool = True,
+        enforce_content_length: bool = True,
+    ) -> Stream:
+        # Update the inner socket's timeout value to send the request.
+        # This only triggers if the connection is re-used.
+        if self.conn.sock is not None:
+            self.conn.sock.settimeout(self.conn.timeout)
+
+        # Store these values to be fed into the HTTPResponse
+        # object later. TODO: Remove this in favor of a real
+        # HTTP lifecycle mechanism.
+
+        # We have to store these before we send the request
+        # because sometimes we can still salvage a response
+        # off the wire even if we aren't able to completely
+        # send the request body.
+        response_options = _ResponseOptions(
+            request_method=method,
+            request_url=url,
+            preload_content=preload_content,
+            decode_content=decode_content,
+            enforce_content_length=enforce_content_length,
+        )
+
+        if headers is None:
+            headers = {}
+        header_keys = frozenset(to_str(k.lower()) for k in headers)
+        skip_accept_encoding = "accept-encoding" in header_keys
+        skip_host = "host" in header_keys
+        self.conn.putrequest(
+            method, url, skip_accept_encoding=skip_accept_encoding, skip_host=skip_host
+        )
+
+        # Transform the body into an iterable of sendall()-able chunks
+        # and detect if an explicit Content-Length is doable.
+        chunks_and_cl = body_to_chunks(
+            body, method=method, blocksize=self.conn.blocksize
+        )
+        chunks = chunks_and_cl.chunks
+        content_length = chunks_and_cl.content_length
+
+        # When chunked is explicit set to 'True' we respect that.
+        if chunked:
+            if "transfer-encoding" not in header_keys:
+                self.conn.putheader("Transfer-Encoding", "chunked")
+        else:
+            # Detect whether a framing mechanism is already in use. If so
+            # we respect that value, otherwise we pick chunked vs content-length
+            # depending on the type of 'body'.
+            if "content-length" in header_keys:
+                chunked = False
+            elif "transfer-encoding" in header_keys:
+                chunked = True
+
+            # Otherwise we go off the recommendation of 'body_to_chunks()'.
+            else:
+                chunked = False
+                if content_length is None:
+                    if chunks is not None:
+                        chunked = True
+                        self.conn.putheader("Transfer-Encoding", "chunked")
+                else:
+                    self.conn.putheader("Content-Length", str(content_length))
+
+        # Now that framing headers are out of the way we send all the other headers.
+        if "user-agent" not in header_keys:
+            self.conn.putheader("User-Agent", _get_default_user_agent())
+        for header, value in headers.items():
+            self.conn.putheader(header, value)
+
+        # Record the pending response before endheaders() first writes
+        # to the socket.
+        stream = Stream(self.conn)
+        stream.stream_id = 1  # always a single stream for HTTP/1.1
+        self._pending_response = (stream, response_options)
+        self.conn.endheaders()
+
+        # If we're given a body we start sending that in chunks.
+        if chunks is not None:
+            for chunk in chunks:
+                # Sending empty chunks isn't allowed for TE: chunked
+                # as it indicates the end of the body.
+                if not chunk:
+                    continue
+                if isinstance(chunk, str):
+                    chunk = chunk.encode("utf-8")
+                if chunked:
+                    self.conn.send(b"%x\r\n%b\r\n" % (len(chunk), chunk))
+                else:
+                    self.conn.send(chunk)
+
+        # Regardless of whether we have a body or not, if we're in
+        # chunked mode we want to send an explicit empty chunk.
+        if chunked:
+            self.conn.send(b"0\r\n\r\n")
+
+        return stream
+
+    def getresponse(self, stream: Stream | None = None) -> HTTPResponse:
+        # Raise the same error as http.client.HTTPConnection
+        if self._pending_response is None:
+            raise ResponseNotReady()
+        if stream and stream != self._pending_response[0]:
+            raise StreamError("Invalid stream")
+
+        # Reset this attribute for being used again.
+        resp_options = self._pending_response[1]
+        self._pending_response = None
+
+        # Since the connection's timeout value may have been updated
+        # we need to set the timeout on the socket.
+        self.conn.sock.settimeout(self.conn.timeout)
+
+        # This is needed here to avoid circular import errors
+        from .response import HTTPResponse
+
+        # Save a reference to the shutdown function before ownership is passed
+        # to httplib_response
+        # TODO should we implement it everywhere?
+        _shutdown = getattr(self.conn.sock, "shutdown", None)
+
+        # Get the response from http.client.HTTPConnection
+        httplib_response = super(HTTPConnection, self.conn).getresponse()
+
+        try:
+            assert_header_parsing(httplib_response.msg)
+        except (HeaderParsingError, TypeError) as hpe:
+            log.warning(
+                "Failed to parse headers (url=%s): %s",
+                _url_from_connection(self.conn, resp_options.request_url),
+                hpe,
+                exc_info=True,
+            )
+
+        header_items = _normalize_header_values(httplib_response.msg)
+        headers = HTTPHeaderDict(header_items)
+
+        response = HTTPResponse(
+            body=httplib_response,
+            headers=headers,
+            status=httplib_response.status,
+            version=httplib_response.version,
+            version_string=getattr(self.conn, "_http_vsn_str", "HTTP/?"),
+            reason=httplib_response.reason,
+            preload_content=resp_options.preload_content,
+            decode_content=resp_options.decode_content,
+            original_response=httplib_response,
+            enforce_content_length=resp_options.enforce_content_length,
+            request_method=resp_options.request_method,
+            request_url=resp_options.request_url,
+            sock_shutdown=_shutdown,
+        )
+        return response
+
+    def num_streams(self) -> int:
+        return 1 if self._pending_response else 0
+
+    def is_stream_closed(self, stream: Stream | None = None) -> bool:
+        if stream is None:
+            return False
+        return not (self._pending_response and stream == self._pending_response[0])
+
+    def close_stream(self, stream: Stream | None = None) -> None:
+        if stream is None or self.is_stream_closed(stream):
+            return
+        self.conn.close()
+
+
 class HTTPConnection(_HTTPConnection):
     """
     Based on :class:`http.client.HTTPConnection` but provides an extra constructor
@@ -163,6 +467,14 @@ class HTTPConnection(_HTTPConnection):
          ]
 
       Or you may want to disable the defaults by passing an empty list (e.g., ``[]``).
+
+    :param http1:
+        Allow HTTP/1.1. Defaults to ``True``.
+        Keep the default in production because this option is experimental.
+    :param http2:
+        Use cleartext HTTP/2 when ``http1=False``. Defaults to ``False``
+        and requires ``urllib3[h2]`` when enabled.
+        Keep the default in production because this option is experimental.
     """
 
     default_port: typing.ClassVar[int] = port_by_scheme["http"]  # type: ignore[misc]
@@ -189,7 +501,6 @@ class HTTPConnection(_HTTPConnection):
     socket_options: connection._TYPE_SOCKET_OPTIONS | None
 
     _has_connected_to_proxy: bool
-    _response_options: _ResponseOptions | None
     _tunnel_host: str | None
     _tunnel_port: int | None
     _tunnel_scheme: str | None
@@ -207,6 +518,8 @@ class HTTPConnection(_HTTPConnection):
         ) = default_socket_options,
         proxy: Url | None = None,
         proxy_config: ProxyConfig | None = None,
+        http1: bool = True,
+        http2: bool = False,
     ) -> None:
         super().__init__(
             host=host,
@@ -218,12 +531,27 @@ class HTTPConnection(_HTTPConnection):
         self.socket_options = socket_options
         self.proxy = proxy
         self.proxy_config = proxy_config
+        self.http1 = http1
+        self.http2 = http2
 
         self._has_connected_to_proxy = False
-        self._response_options = None
         self._tunnel_host: str | None = None
         self._tunnel_port: int | None = None
         self._tunnel_scheme: str | None = None
+
+        # the protocol helper encodes requests and decodes responses
+        # unless we are told to only use HTTP/2, we start with a conservative
+        # choice of HTTP/1.1, which could change to HTTP/2 later on if the
+        # http2 flag is enabled and we determine that the server supports it
+        self._protocol_helper: BaseProtocolHelper = HTTPProtocolHelper(self)
+        if not self.http1 and self.http2:
+            # HTTP/2 prior knowledge
+            from .http2.connection import HTTP2ProtocolHelper
+
+            self._protocol_helper = HTTP2ProtocolHelper(self)
+
+        # HTTP/2 uses the last returned stream when no handle is given.
+        self._last_stream: Stream | None = None
 
     def __str__(self) -> str:
         return f"{type(self).__name__}(host={self.host!r}, port={self.port!r})"
@@ -299,6 +627,10 @@ class HTTPConnection(_HTTPConnection):
         if scheme not in ("http", "https"):
             raise ValueError(
                 f"Invalid proxy scheme for tunneling: {scheme!r}, must be either 'http' or 'https'"
+            )
+        if not self.http1:
+            raise NotImplementedError(
+                "HTTP/2 does not support setting up a tunnel through a proxy"
             )
         super().set_tunnel(host, port=port, headers=headers)
         self._tunnel_scheme = scheme
@@ -441,15 +773,16 @@ class HTTPConnection(_HTTPConnection):
         if self._has_connected_to_proxy:
             self.proxy_is_verified = False
 
+        # give the protocol helper a chance to initialize the connection
+        self._protocol_helper.connect()
+
     @property
     def is_closed(self) -> bool:
         return self.sock is None
 
     @property
     def is_connected(self) -> bool:
-        if self.sock is None:
-            return False
-        return not wait_for_read(self.sock, timeout=0.0)
+        return self._protocol_helper.is_connected()
 
     @property
     def has_connected_to_proxy(self) -> bool:
@@ -469,8 +802,18 @@ class HTTPConnection(_HTTPConnection):
         """
         return self._tunnel_host is not None
 
+    def num_streams(self) -> int:
+        return self._protocol_helper.num_streams()
+
+    def is_stream_closed(self, stream: Stream | None = None) -> bool:
+        return self._protocol_helper.is_stream_closed(stream=stream)
+
+    def close_stream(self, stream: Stream | None = None) -> None:
+        self._protocol_helper.close_stream(stream=stream)
+
     def close(self) -> None:
         try:
+            self._protocol_helper.close()
             super().close()
         finally:
             # Reset all stateful properties so connection
@@ -479,10 +822,15 @@ class HTTPConnection(_HTTPConnection):
             self.is_verified = False
             self.proxy_is_verified = None
             self._has_connected_to_proxy = False
-            self._response_options = None
             self._tunnel_host = None
             self._tunnel_port = None
             self._tunnel_scheme = None
+            if self.http1:
+                self._protocol_helper = HTTPProtocolHelper(self)
+            elif self.http2:
+                from .http2.connection import HTTP2ProtocolHelper
+
+                self._protocol_helper = HTTP2ProtocolHelper(self)
 
     def putrequest(
         self,
@@ -490,6 +838,7 @@ class HTTPConnection(_HTTPConnection):
         url: str,
         skip_host: bool = False,
         skip_accept_encoding: bool = False,
+        stream: Stream | None = None,
     ) -> None:
         """"""
         # Empty docstring because the indentation of CPython's implementation
@@ -500,11 +849,28 @@ class HTTPConnection(_HTTPConnection):
                 f"Method cannot contain non-token characters {method!r} (found at least {match.group()!r})"
             )
 
-        return super().putrequest(
-            method, url, skip_host=skip_host, skip_accept_encoding=skip_accept_encoding
-        )
+        if self.is_closed:  # Defensive:
+            self.connect()
+            if self.is_closed:
+                raise ConnectionError("Unable to connect to server")
 
-    def putheader(self, header: str, *values: str) -> None:  # type: ignore[override]
+        if not self._protocol_helper.putrequest(
+            method,
+            url,
+            skip_host,
+            skip_accept_encoding,
+            stream=stream,
+        ):
+            # if the helper class does not implement this method we call
+            # the base class
+            super().putrequest(
+                method,
+                url,
+                skip_host=skip_host,
+                skip_accept_encoding=skip_accept_encoding,
+            )
+
+    def putheader(self, header: str, *values: str, stream: Stream | None = None) -> None:  # type: ignore[override]
         """"""
         if len(values) == 1:
             # Avoid generator creation, any(), and argument unpacking
@@ -512,7 +878,10 @@ class HTTPConnection(_HTTPConnection):
             value = values[0]
             if not (isinstance(value, str) and value == SKIP_HEADER):
                 _validate_header_value(value)
-                super().putheader(header, value)
+                if not self._protocol_helper.putheader(header, *values, stream=stream):
+                    # if the helper class does not implement this method we call
+                    # the base class
+                    super().putheader(header, value)
                 return
             skip_header = True
         else:
@@ -523,7 +892,10 @@ class HTTPConnection(_HTTPConnection):
         if not skip_header:
             for value in values:
                 _validate_header_value(value)
-            super().putheader(header, *values)
+            if not self._protocol_helper.putheader(header, *values, stream=stream):
+                # if the helper class does not implement this method we call
+                # the base class
+                super().putheader(header, *values)
         elif to_str(header.lower()) not in SKIPPABLE_HEADERS:
             skippable_headers = "', '".join(
                 [str.title(header) for header in sorted(SKIPPABLE_HEADERS)]
@@ -531,6 +903,12 @@ class HTTPConnection(_HTTPConnection):
             raise ValueError(
                 f"urllib3.util.SKIP_HEADER only supports '{skippable_headers}'"
             )
+
+    def endheaders(self, message_body: typing.Any = None, stream: Stream | None = None) -> None:  # type: ignore[override]
+        if not self._protocol_helper.endheaders(message_body, stream=stream):
+            # if the helper class does not implement this method we call
+            # the base class
+            super().endheaders(message_body)
 
     # `request` method's signature intentionally violates LSP.
     # urllib3's API is different from `http.client.HTTPConnection` and the subclassing is only incidental.
@@ -545,91 +923,31 @@ class HTTPConnection(_HTTPConnection):
         preload_content: bool = True,
         decode_content: bool = True,
         enforce_content_length: bool = True,
-    ) -> None:
-        # Update the inner socket's timeout value to send the request.
-        # This only triggers if the connection is re-used.
-        if self.sock is not None:
-            self.sock.settimeout(self.timeout)
+    ) -> Stream:
+        """
+        Send an HTTP request.
 
-        # Store these values to be fed into the HTTPResponse
-        # object later. TODO: Remove this in favor of a real
-        # HTTP lifecycle mechanism.
+        :rtype: ``Stream`` is an experimental return type. Its interface
+            may change.
+        """
+        if self.is_closed:
+            self.connect()
+            if self.is_closed:  # Defensive:
+                raise ConnectionError("Unable to connect to server")
 
-        # We have to store these before we call .request()
-        # because sometimes we can still salvage a response
-        # off the wire even if we aren't able to completely
-        # send the request body.
-        self._response_options = _ResponseOptions(
-            request_method=method,
-            request_url=url,
+        stream = self._protocol_helper.request(
+            method,
+            url,
+            body,
+            headers,
+            chunked=chunked,
             preload_content=preload_content,
             decode_content=decode_content,
             enforce_content_length=enforce_content_length,
         )
-
-        if headers is None:
-            headers = {}
-        header_keys = frozenset(to_str(k.lower()) for k in headers)
-        skip_accept_encoding = "accept-encoding" in header_keys
-        skip_host = "host" in header_keys
-        self.putrequest(
-            method, url, skip_accept_encoding=skip_accept_encoding, skip_host=skip_host
-        )
-
-        # Transform the body into an iterable of sendall()-able chunks
-        # and detect if an explicit Content-Length is doable.
-        chunks_and_cl = body_to_chunks(body, method=method, blocksize=self.blocksize)
-        chunks = chunks_and_cl.chunks
-        content_length = chunks_and_cl.content_length
-
-        # When chunked is explicit set to 'True' we respect that.
-        if chunked:
-            if "transfer-encoding" not in header_keys:
-                self.putheader("Transfer-Encoding", "chunked")
-        else:
-            # Detect whether a framing mechanism is already in use. If so
-            # we respect that value, otherwise we pick chunked vs content-length
-            # depending on the type of 'body'.
-            if "content-length" in header_keys:
-                chunked = False
-            elif "transfer-encoding" in header_keys:
-                chunked = True
-
-            # Otherwise we go off the recommendation of 'body_to_chunks()'.
-            else:
-                chunked = False
-                if content_length is None:
-                    if chunks is not None:
-                        chunked = True
-                        self.putheader("Transfer-Encoding", "chunked")
-                else:
-                    self.putheader("Content-Length", str(content_length))
-
-        # Now that framing headers are out of the way we send all the other headers.
-        if "user-agent" not in header_keys:
-            self.putheader("User-Agent", _get_default_user_agent())
-        for header, value in headers.items():
-            self.putheader(header, value)
-        self.endheaders()
-
-        # If we're given a body we start sending that in chunks.
-        if chunks is not None:
-            for chunk in chunks:
-                # Sending empty chunks isn't allowed for TE: chunked
-                # as it indicates the end of the body.
-                if not chunk:
-                    continue
-                if isinstance(chunk, str):
-                    chunk = chunk.encode("utf-8")
-                if chunked:
-                    self.send(b"%x\r\n%b\r\n" % (len(chunk), chunk))
-                else:
-                    self.send(chunk)
-
-        # Regardless of whether we have a body or not, if we're in
-        # chunked mode we want to send an explicit empty chunk.
-        if chunked:
-            self.send(b"0\r\n\r\n")
+        if self._protocol_helper.name != "http1":
+            self._last_stream = stream
+        return stream
 
     def request_chunked(
         self,
@@ -637,10 +955,13 @@ class HTTPConnection(_HTTPConnection):
         url: str,
         body: _TYPE_BODY | None = None,
         headers: typing.Mapping[str, str] | None = None,
-    ) -> None:
+    ) -> Stream:
         """
         Alternative to the common request method, which sends the
-        body with chunked encoding and not as one block
+        body with chunked encoding and not as one block.
+
+        :rtype: ``Stream`` is an experimental return type. Its interface
+            may change.
         """
         warnings.warn(
             "HTTPConnection.request_chunked() is deprecated and will be removed "
@@ -648,76 +969,47 @@ class HTTPConnection(_HTTPConnection):
             category=FutureWarning,
             stacklevel=2,
         )
-        self.request(method, url, body=body, headers=headers, chunked=True)
+        return self.request(method, url, body=body, headers=headers, chunked=True)
 
-    def getresponse(  # type: ignore[override]
-        self,
-    ) -> HTTPResponse:
+    def send(self, data: typing.Any, stream: Stream | None = None) -> None:
+        if not self._protocol_helper.send(data, stream=stream):
+            # if the helper class does not implement this method we call
+            # the base class
+            super().send(data)
+
+    def getresponse(self, stream: Stream | None = None) -> HTTPResponse:  # type: ignore[override]
         """
         Get the response from the server.
 
         If the HTTPConnection is in the correct state, returns an instance of HTTPResponse or of whatever object is returned by the response_class variable.
 
         If a request has not been sent or if a previous response has not be handled, ResponseNotReady is raised. If the HTTP response indicates that the connection should be closed, then it will be closed before the response is returned. When the connection is closed, the underlying socket is closed.
+
+        If a stream is not provided, HTTP/1.1 uses the pending exchange and
+        HTTP/2 uses the last stream returned by request().
         """
-        # Raise the same error as http.client.HTTPConnection
-        if self._response_options is None:
-            raise ResponseNotReady()
-
-        # Reset this attribute for being used again.
-        resp_options = self._response_options
-        self._response_options = None
-
-        # Since the connection's timeout value may have been updated
-        # we need to set the timeout on the socket.
-        self.sock.settimeout(self.timeout)
-
-        # This is needed here to avoid circular import errors
-        from .response import HTTPResponse
-
-        # Save a reference to the shutdown function before ownership is passed
-        # to httplib_response
-        # TODO should we implement it everywhere?
-        _shutdown = getattr(self.sock, "shutdown", None)
-
-        # Get the response from http.client.HTTPConnection
-        httplib_response = super().getresponse()
-
-        try:
-            assert_header_parsing(httplib_response.msg)
-        except (HeaderParsingError, TypeError) as hpe:
-            log.warning(
-                "Failed to parse headers (url=%s): %s",
-                _url_from_connection(self, resp_options.request_url),
-                hpe,
-                exc_info=True,
-            )
-
-        header_items = _normalize_header_values(httplib_response.msg)
-        headers = HTTPHeaderDict(header_items)
-
-        response = HTTPResponse(
-            body=httplib_response,
-            headers=headers,
-            status=httplib_response.status,
-            version=httplib_response.version,
-            version_string=getattr(self, "_http_vsn_str", "HTTP/?"),
-            reason=httplib_response.reason,
-            preload_content=resp_options.preload_content,
-            decode_content=resp_options.decode_content,
-            original_response=httplib_response,
-            enforce_content_length=resp_options.enforce_content_length,
-            request_method=resp_options.request_method,
-            request_url=resp_options.request_url,
-            sock_shutdown=_shutdown,
-        )
-        return response
+        if self._protocol_helper.name == "http1":
+            return self._protocol_helper.getresponse(stream=stream)
+        return self._protocol_helper.getresponse(stream=stream or self._last_stream)
 
 
 class HTTPSConnection(HTTPConnection):
     """
     Many of the parameters to this constructor are passed to the underlying SSL
     socket by means of :py:func:`urllib3.util.ssl_wrap_socket`.
+
+    :param http1:
+        Offer HTTP/1.1 during TLS negotiation. Defaults to ``True``.
+        Keep the default in production because this option is experimental.
+    :param http2:
+        Offer HTTP/2 during TLS negotiation. Defaults to ``False`` and
+        requires ``urllib3[h2]`` when enabled.
+        Keep the default in production because this option is experimental.
+    :param ssl_context:
+        An SSL context for the connection. urllib3 may modify it in place
+        during connection setup. Use separate contexts when the allowed HTTP
+        versions or TLS policies differ, or when using different libraries.
+        See :ref:`custom_ssl_contexts`.
     """
 
     default_port = port_by_scheme["https"]  # type: ignore[misc]
@@ -730,7 +1022,6 @@ class HTTPSConnection(HTTPConnection):
     ssl_minimum_version: int | None = None
     ssl_maximum_version: int | None = None
     assert_fingerprint: str | None = None
-    _connect_callback: typing.Callable[..., None] | None = None
 
     def __init__(
         self,
@@ -745,6 +1036,8 @@ class HTTPSConnection(HTTPConnection):
         ) = HTTPConnection.default_socket_options,
         proxy: Url | None = None,
         proxy_config: ProxyConfig | None = None,
+        http1: bool = True,
+        http2: bool = False,
         cert_reqs: int | str | None = None,
         assert_hostname: None | str | typing.Literal[False] = None,
         assert_fingerprint: str | None = None,
@@ -769,6 +1062,8 @@ class HTTPSConnection(HTTPConnection):
             socket_options=socket_options,
             proxy=proxy,
             proxy_config=proxy_config,
+            http1=http1,
+            http2=http2,
         )
 
         self.key_file = key_file
@@ -792,7 +1087,6 @@ class HTTPSConnection(HTTPConnection):
             else:
                 cert_reqs = resolve_cert_reqs(None)
         self.cert_reqs = cert_reqs
-        self._connect_callback = None
 
     def set_cert(
         self,
@@ -836,136 +1130,99 @@ class HTTPSConnection(HTTPConnection):
         self.ca_cert_data = ca_cert_data
 
     def connect(self) -> None:
-        # Today we don't need to be doing this step before the /actual/ socket
-        # connection, however in the future we'll need to decide whether to
-        # create a new socket or re-use an existing "shared" socket as a part
-        # of the HTTP/2 handshake dance.
-        if self._tunnel_host is not None and self._tunnel_port is not None:
-            probe_http2_host = self._tunnel_host
-            probe_http2_port = self._tunnel_port
+        sock: socket.socket | ssl.SSLSocket
+        self.sock = sock = self._new_conn()
+        server_hostname: str = self.host
+        tls_in_tls = False
+
+        # Do we need to establish a tunnel?
+        if self.proxy_is_tunneling:
+            # We're tunneling to an HTTPS origin so need to do TLS-in-TLS.
+            if self._tunnel_scheme == "https":
+                # _connect_tls_proxy will verify and assign proxy_is_verified
+                self.sock = sock = self._connect_tls_proxy(self.host, sock)
+                tls_in_tls = True
+            elif self._tunnel_scheme == "http":
+                self.proxy_is_verified = False
+
+            # If we're tunneling it means we're connected to our proxy.
+            self._has_connected_to_proxy = True
+
+            self._tunnel()
+            # Override the host with the one we're requesting data from.
+            server_hostname = typing.cast(str, self._tunnel_host)
+
+        if self.server_hostname is not None:
+            server_hostname = self.server_hostname
+
+        is_time_off = datetime.date.today() < RECENT_DATE
+        if is_time_off:
+            warnings.warn(
+                (
+                    f"System time is way off (before {RECENT_DATE}). This will probably "
+                    "lead to SSL verification errors"
+                ),
+                SystemTimeWarning,
+            )
+
+        # Remove trailing '.' from fqdn hostnames to allow certificate validation
+        server_hostname_rm_dot = server_hostname.rstrip(".")
+
+        alpn_protocols: list[str] = []
+        if self.http1:
+            alpn_protocols.append("http/1.1")
+        if self.http2:
+            alpn_protocols.append("h2")
+
+        # Forwarding proxies should use proxy SSL context for
+        # wrapping since that's the connection being established,
+        # whereas tunneling proxies should use the connection's SSL
+        # context.
+        # However, for backwards compatibility reasons, if the proxy
+        # is forwarding but no proxy SSL context is provided, we
+        # fall back to using the connection's SSL context until
+        # urllib3 v3.0. Appropriate warning is emitted in
+        # ``ProxyManager.__init__``.
+        wrapped_socket: ssl.SSLSocket | SSLTransport
+        if self.proxy_is_forwarding and self.proxy_config is not None:
+            wrapped_socket = self._connect_tls_proxy(self.host, sock)
+            is_verified = self.proxy_is_verified is True
         else:
-            probe_http2_host = self.host
-            probe_http2_port = self.port
-
-        # Check if the target origin supports HTTP/2.
-        # If the value comes back as 'None' it means that the current thread
-        # is probing for HTTP/2 support. Otherwise, we're waiting for another
-        # probe to complete, or we get a value right away.
-        target_supports_http2: bool | None
-        if "h2" in ssl_.ALPN_PROTOCOLS:
-            target_supports_http2 = http2_probe.acquire_and_get(
-                host=probe_http2_host, port=probe_http2_port
+            wrapped_socket, is_verified = _ssl_wrap_socket_and_match_hostname(
+                sock=sock,
+                cert_reqs=self.cert_reqs,
+                ssl_version=self.ssl_version,
+                ssl_minimum_version=self.ssl_minimum_version,
+                ssl_maximum_version=self.ssl_maximum_version,
+                ca_certs=self.ca_certs,
+                ca_cert_dir=self.ca_cert_dir,
+                ca_cert_data=self.ca_cert_data,
+                cert_file=self.cert_file,
+                key_file=self.key_file,
+                key_password=self.key_password,
+                server_hostname=server_hostname_rm_dot,
+                ssl_context=self.ssl_context,
+                tls_in_tls=tls_in_tls,
+                assert_hostname=self.assert_hostname,
+                assert_fingerprint=self.assert_fingerprint,
+                alpn_protocols=alpn_protocols,
             )
-        else:
-            # If HTTP/2 isn't going to be offered it doesn't matter if
-            # the target supports HTTP/2. Don't want to make a probe.
-            target_supports_http2 = False
-
-        if self._connect_callback is not None:
-            self._connect_callback(
-                "before connect",
-                thread_id=threading.get_ident(),
-                target_supports_http2=target_supports_http2,
+        negotiated = wrapped_socket.selected_alpn_protocol()
+        protocol = "http/1.1" if negotiated is None else negotiated
+        if protocol not in alpn_protocols:
+            # self.close() can send an HTTP/2 GOAWAY, so close the
+            # socket directly.
+            self.sock = None
+            self.is_verified = False
+            self.proxy_is_verified = None
+            wrapped_socket.close()
+            selection = "no protocol" if negotiated is None else repr(negotiated)
+            raise SSLError(
+                f"The TLS server selected {selection} via ALPN, incompatible with "
+                f"allowed HTTP protocols {alpn_protocols!r}"
             )
 
-        try:
-            sock: socket.socket | ssl.SSLSocket
-            self.sock = sock = self._new_conn()
-            server_hostname: str = self.host
-            tls_in_tls = False
-
-            # Do we need to establish a tunnel?
-            if self.proxy_is_tunneling:
-                # We're tunneling to an HTTPS origin so need to do TLS-in-TLS.
-                if self._tunnel_scheme == "https":
-                    # _connect_tls_proxy will verify and assign proxy_is_verified
-                    self.sock = sock = self._connect_tls_proxy(self.host, sock)
-                    tls_in_tls = True
-                elif self._tunnel_scheme == "http":
-                    self.proxy_is_verified = False
-
-                # If we're tunneling it means we're connected to our proxy.
-                self._has_connected_to_proxy = True
-
-                self._tunnel()
-                # Override the host with the one we're requesting data from.
-                server_hostname = typing.cast(str, self._tunnel_host)
-
-            if self.server_hostname is not None:
-                server_hostname = self.server_hostname
-
-            is_time_off = datetime.date.today() < RECENT_DATE
-            if is_time_off:
-                warnings.warn(
-                    (
-                        f"System time is way off (before {RECENT_DATE}). This will probably "
-                        "lead to SSL verification errors"
-                    ),
-                    SystemTimeWarning,
-                )
-
-            # Remove trailing '.' from fqdn hostnames to allow certificate validation
-            server_hostname_rm_dot = server_hostname.rstrip(".")
-
-            # Forwarding proxies should use proxy SSL context for
-            # wrapping since that's the connection being established,
-            # whereas tunneling proxies should use the connection's SSL
-            # context.
-            # However, for backwards compatibility reasons, if the proxy
-            # is forwarding but no proxy SSL context is provided, we
-            # fall back to using the connection's SSL context until
-            # urllib3 v3.0. Appropriate warning is emitted in
-            # ``ProxyManager.__init__``.
-            wrapped_socket: ssl.SSLSocket | SSLTransport
-            if self.proxy_is_forwarding and self.proxy_config is not None:
-                wrapped_socket = self._connect_tls_proxy(self.host, sock)
-                is_verified = self.proxy_is_verified is True
-            else:
-                wrapped_socket, is_verified = _ssl_wrap_socket_and_match_hostname(
-                    sock=sock,
-                    cert_reqs=self.cert_reqs,
-                    ssl_version=self.ssl_version,
-                    ssl_minimum_version=self.ssl_minimum_version,
-                    ssl_maximum_version=self.ssl_maximum_version,
-                    ca_certs=self.ca_certs,
-                    ca_cert_dir=self.ca_cert_dir,
-                    ca_cert_data=self.ca_cert_data,
-                    cert_file=self.cert_file,
-                    key_file=self.key_file,
-                    key_password=self.key_password,
-                    server_hostname=server_hostname_rm_dot,
-                    ssl_context=self.ssl_context,
-                    tls_in_tls=tls_in_tls,
-                    assert_hostname=self.assert_hostname,
-                    assert_fingerprint=self.assert_fingerprint,
-                )
-            self.sock = wrapped_socket
-
-        # If an error occurs during connection/handshake we may need to release
-        # our lock so another connection can probe the origin.
-        except BaseException:
-            if self._connect_callback is not None:
-                self._connect_callback(
-                    "after connect failure",
-                    thread_id=threading.get_ident(),
-                    target_supports_http2=target_supports_http2,
-                )
-
-            if target_supports_http2 is None:
-                http2_probe.set_and_release(
-                    host=probe_http2_host, port=probe_http2_port, supports_http2=None
-                )
-            raise
-
-        # If this connection doesn't know if the origin supports HTTP/2
-        # we report back to the HTTP/2 probe our result.
-        if target_supports_http2 is None:
-            supports_http2 = wrapped_socket.selected_alpn_protocol() == "h2"
-            http2_probe.set_and_release(
-                host=probe_http2_host,
-                port=probe_http2_port,
-                supports_http2=supports_http2,
-            )
+        self.sock = wrapped_socket
 
         # Forwarding proxies can never have a verified target since
         # the proxy is the one doing the verification. Should instead
@@ -985,6 +1242,16 @@ class HTTPSConnection(HTTPConnection):
         # establishing a tunnel.
         if self._has_connected_to_proxy and self.proxy_is_verified is None:
             self.proxy_is_verified = is_verified
+
+        if protocol == "h2":
+            from .http2.connection import HTTP2ProtocolHelper
+
+            self._protocol_helper = HTTP2ProtocolHelper(self)
+        else:
+            self._protocol_helper = HTTPProtocolHelper(self)
+
+        # give the protocol helper a chance to initialize the connection
+        self._protocol_helper.connect()
 
     def _connect_tls_proxy(self, hostname: str, sock: socket.socket) -> ssl.SSLSocket:
         """
@@ -1067,6 +1334,7 @@ def _ssl_wrap_socket_and_match_hostname(
     server_hostname: str | None,
     ssl_context: ssl.SSLContext | None,
     tls_in_tls: bool = False,
+    alpn_protocols: list[str] | None = None,
 ) -> _WrappedAndVerifiedSocket:
     """Logic for constructing an SSLContext from all TLS parameters, passing
     that down into ssl_wrap_socket, and then doing certificate verification
@@ -1134,6 +1402,7 @@ def _ssl_wrap_socket_and_match_hostname(
         server_hostname=server_hostname,
         ssl_context=context,
         tls_in_tls=tls_in_tls,
+        alpn_protocols=alpn_protocols,
     )
 
     try:

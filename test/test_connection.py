@@ -4,6 +4,7 @@ import datetime
 import socket
 import typing
 from http.client import HTTPMessage, ResponseNotReady
+from io import BytesIO
 from unittest import mock
 
 import pytest
@@ -13,13 +14,14 @@ from urllib3.connection import (  # type: ignore[attr-defined]
     CertificateError,
     HTTPConnection,
     HTTPSConnection,
+    Stream,
     _match_hostname,
     _normalize_header_value,
     _normalize_header_values,
     _url_from_connection,
     _wrap_proxy_error,
 )
-from urllib3.exceptions import HTTPError, ProxyError, SSLError
+from urllib3.exceptions import HTTPError, ProxyError, SSLError, StreamError
 from urllib3.util import ssl_
 from urllib3.util.request import SKIP_HEADER
 from urllib3.util.ssl_match_hostname import (
@@ -290,6 +292,47 @@ class TestConnection:
         with pytest.raises(ResponseNotReady):
             conn.getresponse()
 
+    def test_https_http2_only_requires_alpn(self) -> None:
+        conn = HTTPSConnection("example.com", http1=False, http2=True)
+        tls_socket = mock.Mock()
+        tls_socket.selected_alpn_protocol.return_value = None
+
+        with (
+            mock.patch.object(conn, "_new_conn"),
+            mock.patch(
+                "urllib3.connection._ssl_wrap_socket_and_match_hostname",
+                return_value=(tls_socket, True),
+            ),
+            pytest.raises(SSLError, match="TLS server selected no protocol via ALPN"),
+        ):
+            conn.connect()
+
+        assert conn.sock is None
+        tls_socket.close.assert_called_once_with()
+        tls_socket.sendall.assert_not_called()
+
+    def test_https_connect_again_selects_http1_after_http2(self) -> None:
+        conn = HTTPSConnection("example.com", http1=True, http2=True)
+        h2_socket = mock.Mock()
+        h2_socket.selected_alpn_protocol.return_value = "h2"
+        http1_socket = mock.Mock()
+        http1_socket.selected_alpn_protocol.return_value = "http/1.1"
+
+        with (
+            mock.patch.object(conn, "_new_conn"),
+            mock.patch(
+                "urllib3.connection._ssl_wrap_socket_and_match_hostname",
+                side_effect=[(h2_socket, True), (http1_socket, True)],
+            ),
+        ):
+            conn.connect()
+            conn.connect()
+
+        assert h2_socket.sendall.call_args.args[0].startswith(b"PRI * HTTP/2.0\r\n")
+        http1_socket.sendall.assert_not_called()
+        conn.request("GET", "/")
+        assert http1_socket.sendall.call_args.args[0].startswith(b"GET / HTTP/1.1\r\n")
+
     def test_assert_fingerprint_closes_socket(self) -> None:
         context = mock.create_autospec(ssl_.SSLContext)
         context.wrap_socket.return_value.getpeercert.return_value = b"fake cert"
@@ -439,3 +482,83 @@ class TestConnection:
             conn.putheader("X-Test", value)  # type: ignore[arg-type]
 
         http_client_putheader.assert_called_once_with("X-Test", value)
+
+    def test_stream(self) -> None:
+        with (
+            mock.patch("urllib3.util.connection.create_connection"),
+            mock.patch("urllib3.connection._HTTPConnection.putheader"),
+            mock.patch(
+                "urllib3.connection._HTTPConnection.getresponse",
+            ) as getresponse,
+        ):
+            getresponse().status = 202
+            getresponse().msg = {"some-header": "some-value"}
+
+            conn = HTTPConnection("")
+            with conn.request("GET", "/foo") as stream:
+                resp = stream.getresponse()
+            conn.close()
+
+            assert resp.status == 202
+            assert resp.headers["some-header"] == "some-value"
+
+    def test_413_response_after_broken_pipe_on_reused_connection(self) -> None:
+        sock = mock.Mock()
+        sock.makefile.side_effect = [
+            BytesIO(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"),
+            BytesIO(b"HTTP/1.1 413 Too Large\r\nContent-Length: 9\r\n\r\nToo large"),
+        ]
+
+        def sendall(data: bytes) -> None:
+            if data == b"upload":
+                raise BrokenPipeError()
+
+        sock.sendall.side_effect = sendall
+        with mock.patch(
+            "urllib3.util.connection.create_connection", return_value=sock
+        ) as connect:
+            conn = HTTPConnection("example.test")
+            conn.request("GET", "/")
+            assert conn._last_stream is None
+            assert conn.getresponse().status == 200
+
+            with pytest.raises(BrokenPipeError):
+                conn.request("POST", "/", body=b"upload")
+            response = conn.getresponse()
+            assert conn._last_stream is None
+            conn.close()
+
+        connect.assert_called_once()
+        sock.sendall.assert_called_with(b"upload")
+        assert response.status == 413
+        assert response.data == b"Too large"
+
+    def test_invalid_stream(self) -> None:
+        with (
+            mock.patch("urllib3.util.connection.create_connection"),
+            mock.patch("urllib3.connection._HTTPConnection.putheader"),
+            mock.patch(
+                "urllib3.connection._HTTPConnection.getresponse",
+            ) as getresponse,
+        ):
+            getresponse().status = 202
+            getresponse().msg = {"some-header": "some-value"}
+
+            conn = HTTPConnection("")
+            with conn.request("GET", "/foo"):
+                bad_stream = Stream(conn)
+                bad_stream.stream_id = 9999
+                with pytest.raises(StreamError):
+                    conn.getresponse(stream=bad_stream)
+            conn.close()
+
+    def test_stream_getresponse_without_request(self) -> None:
+        with (
+            mock.patch("urllib3.util.connection.create_connection"),
+            mock.patch("urllib3.connection._HTTPConnection.putheader"),
+        ):
+            conn = HTTPConnection("")
+            stream = conn.request("GET", "/foo")
+            stream.stream_id = None
+            with pytest.raises(ValueError):
+                stream.getresponse()
