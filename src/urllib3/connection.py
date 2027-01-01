@@ -78,9 +78,26 @@ port_by_scheme = {"http": 80, "https": 443}
 RECENT_DATE = datetime.date(2026, 7, 1)
 
 _CONTAINS_CONTROL_CHAR_RE = re.compile(r"[^-!#$%&'*+.^_`|~0-9a-zA-Z]")
+# RFC 9110 §5.5: field values must not contain controls other than HTAB
+# (obs-text is allowed). Senders also must not generate line folding
+# (RFC 9112 §5.2), so CR/LF are rejected here as controls.
+_CONTAINS_INVALID_HEADER_VALUE_CHAR_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
 # Starting the optional OWS match at the beginning of a whitespace run avoids
 # quadratic backtracking for long header values.
 _OBSOLETE_FOLD_RE = re.compile(r"(?:(?<![ \t])[ \t]+)?\r\n[ \t]+")
+
+
+def _validate_header_value(value: object) -> None:
+    if isinstance(value, bytes):
+        value = value.decode("latin-1")
+    if not isinstance(value, str):
+        return
+    match = _CONTAINS_INVALID_HEADER_VALUE_CHAR_RE.search(value)
+    if match:
+        raise ValueError(
+            f"Header value cannot contain control characters {value!r} "
+            f"(found at least {match.group()!r})"
+        )
 
 
 def _normalize_header_value(value: str) -> str:
@@ -860,6 +877,7 @@ class HTTPConnection(_HTTPConnection):
             # on the common single-value path.
             value = values[0]
             if not (isinstance(value, str) and value == SKIP_HEADER):
+                _validate_header_value(value)
                 if not self._protocol_helper.putheader(header, *values, stream=stream):
                     # if the helper class does not implement this method we call
                     # the base class
@@ -872,6 +890,8 @@ class HTTPConnection(_HTTPConnection):
             )
 
         if not skip_header:
+            for value in values:
+                _validate_header_value(value)
             if not self._protocol_helper.putheader(header, *values, stream=stream):
                 # if the helper class does not implement this method we call
                 # the base class

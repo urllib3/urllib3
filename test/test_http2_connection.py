@@ -212,6 +212,11 @@ class TestHTTP2Connection:
             conn.putheader("foo\0bar", "baz", stream=stream)
         with pytest.raises(ValueError):
             conn.putheader("foo", "foo\r\nbar", stream=stream)
+        # HTTPConnection.putheader validates first; the HTTP/2 helper keeps its
+        # own guard for the request() path.
+        helper = typing.cast(HTTP2ProtocolHelper, conn._protocol_helper)
+        with pytest.raises(ValueError):
+            helper.putheader("foo", "foo\r\nbar", stream=stream)
 
     def test_putheader_StreamError(self) -> None:
         conn = HTTPSConnection("example.com", http1=False, http2=True)
