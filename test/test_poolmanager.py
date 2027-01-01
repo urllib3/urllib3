@@ -581,6 +581,6 @@ class TestPoolManager:
             with patch.object(
                 PoolManager, "urlopen", return_value=MagicMock()
             ) as urlopen:
-                manager.request_encode_url("GET", url, fields={"page": 2})
+                manager.request_encode_url("GET", url, fields={"page": "2"})
 
         assert urlopen.call_args[0][1] == expected_url
