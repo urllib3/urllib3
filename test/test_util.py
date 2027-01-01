@@ -7,6 +7,7 @@ import ssl
 import sys
 import typing
 import warnings
+from pathlib import Path
 from test import ImportBlocker, ModuleStash, notBrotli, notZstd, onlyBrotli, onlyZstd
 from unittest import mock
 from unittest.mock import MagicMock, Mock, patch
@@ -19,6 +20,7 @@ from urllib3.connection import ProxyConfig
 from urllib3.exceptions import (
     InsecureRequestWarning,
     LocationParseError,
+    SSLError,
     TimeoutStateError,
     UnrewindableBodyError,
 )
@@ -1295,14 +1297,42 @@ class TestUtilSSL:
     def test_resolve_ssl_version(self, candidate: int | str, version: int) -> None:
         assert resolve_ssl_version(candidate) == version
 
-    def test_ssl_wrap_socket_loads_the_cert_chain(self) -> None:
-        socket = Mock()
-        mock_context = Mock()
-        ssl_wrap_socket(
-            ssl_context=mock_context, sock=socket, certfile="/path/to/certfile"
+    def test_ssl_wrap_socket_loads_the_cert_chain(self, tmp_path: Path) -> None:
+        certfile = tmp_path / "combined.pem"
+        certfile.write_bytes(
+            b"friendlyName: \xc1kos\n"
+            b"-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----\n"
+            b"-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n"
         )
+        mock_context = Mock()
+        ssl_wrap_socket(ssl_context=mock_context, sock=Mock(), certfile=str(certfile))
 
-        mock_context.load_cert_chain.assert_called_once_with("/path/to/certfile", None)
+        mock_context.load_cert_chain.assert_called_once_with(str(certfile), None)
+
+    def test_ssl_wrap_socket_encrypted_key_in_certfile(self, tmp_path: Path) -> None:
+        certfile = tmp_path / "combined.pem"
+        certfile.write_bytes(
+            b"-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n"
+            b"-----BEGIN ENCRYPTED PRIVATE KEY-----\n-----END ENCRYPTED PRIVATE KEY-----\n"
+        )
+        mock_context = Mock()
+        with pytest.raises(
+            SSLError, match="Client private key is encrypted, password is required"
+        ):
+            ssl_wrap_socket(
+                ssl_context=mock_context, sock=Mock(), certfile=str(certfile)
+            )
+        mock_context.load_cert_chain.assert_not_called()
+
+        ssl_wrap_socket(
+            ssl_context=mock_context,
+            sock=Mock(),
+            certfile=str(certfile),
+            key_password="letmein",
+        )
+        mock_context.load_cert_chain.assert_called_once_with(
+            str(certfile), None, "letmein"
+        )
 
     @patch("urllib3.util.ssl_.create_urllib3_context")
     def test_ssl_wrap_socket_creates_new_context(
