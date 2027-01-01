@@ -103,6 +103,77 @@ class TestPoolManager:
         p.clear()
         assert len(p.pools) == 0
 
+    def test_manager_clear_closes_pools(self) -> None:
+        p = PoolManager(5)
+        pool = p.connection_from_url("http://google.com")
+        conn = MagicMock()
+        assert pool.pool is not None
+        pool.pool.get_nowait()
+        pool.pool.put_nowait(conn)
+
+        p.clear()
+
+        conn.close.assert_called_once_with()
+        assert pool.pool is None
+
+    def test_manager_clear_tolerates_pool_without_close(self) -> None:
+        class CustomConnectionPool:
+            def __init__(self, host: str, port: int | None = None, **kw: object):
+                pass
+
+        p = PoolManager(5)
+        p.pool_classes_by_scheme = p.pool_classes_by_scheme.copy()
+        p.pool_classes_by_scheme["http"] = CustomConnectionPool
+        p.connection_from_url("http://google.com")
+        assert len(p.pools) == 1
+
+        p.clear()
+
+        assert len(p.pools) == 0
+
+    def test_manager_clear_closes_remaining_pools_when_close_raises(self) -> None:
+        class RaisingConnectionPool:
+            def __init__(self, host: str, port: int | None = None, **kw: object):
+                pass
+
+            def close(self) -> None:
+                raise RuntimeError("close failed")
+
+        class RecordingConnectionPool:
+            closed = False
+
+            def __init__(self, host: str, port: int | None = None, **kw: object):
+                pass
+
+            def close(self) -> None:
+                type(self).closed = True
+
+        p = PoolManager(5)
+        p.pool_classes_by_scheme = p.pool_classes_by_scheme.copy()
+        p.pool_classes_by_scheme["http"] = RaisingConnectionPool
+        p.pool_classes_by_scheme["https"] = RecordingConnectionPool
+        p.connection_from_url("http://google.com")
+        p.connection_from_url("https://google.com")
+        assert len(p.pools) == 2
+
+        with pytest.raises(RuntimeError, match="close failed"):
+            p.clear()
+
+        assert RecordingConnectionPool.closed
+        assert len(p.pools) == 0
+
+    def test_contextmanager_exit_closes_pools(self) -> None:
+        with PoolManager(5) as p:
+            pool = p.connection_from_url("http://google.com")
+            conn = MagicMock()
+            assert pool.pool is not None
+            pool.pool.get_nowait()
+            pool.pool.put_nowait(conn)
+
+        conn.close.assert_called_once_with()
+        assert pool.pool is None
+        assert len(p.pools) == 0
+
     @pytest.mark.parametrize("url", ["http://@", None])
     def test_nohost(self, url: str | None) -> None:
         p = PoolManager(5)
