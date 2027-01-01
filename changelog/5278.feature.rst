@@ -1,0 +1,13 @@
+Made major improvements to HTTP/2 support and replaced the HTTP/2 injection API
+with experimental boolean ``http1`` and ``http2`` options on ``HTTPConnection``
+and ``HTTPSConnection``.
+``PoolManager``, ``HTTPConnectionPool``, and ``HTTPSConnectionPool`` support
+these options too, but they handle HTTP/2 requests sequentially without
+multiplexing for now.
+``urllib3.request()`` does not support these options yet.
+
+.. caution::
+
+    We are actively working to improve HTTP/2 support, and the API may change
+    even in patch releases.
+    You may run into issues, so keep the defaults in production for now.

@@ -1,0 +1,1 @@
+Fixed case-sensitive filtering of ``User-Agent`` headers in Emscripten fetch requests.

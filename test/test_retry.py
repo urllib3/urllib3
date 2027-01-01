@@ -402,6 +402,11 @@ class TestRetry:
 
         assert retry.remove_headers_on_redirect == {"x-api-secret"}
 
+    def test_retry_set_remove_headers_on_redirect_bytes(self) -> None:
+        retry = Retry(remove_headers_on_redirect=[b"X-API-Secret"])  # type: ignore[list-item]
+
+        assert retry.remove_headers_on_redirect == {"x-api-secret"}
+
     @pytest.mark.parametrize(
         "value",
         [

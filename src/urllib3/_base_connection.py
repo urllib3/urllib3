@@ -32,6 +32,7 @@ if typing.TYPE_CHECKING:
     import ssl
     from typing import Protocol
 
+    from .connection import Stream
     from .response import BaseHTTPResponse
 
     class BaseHTTPConnection(Protocol):
@@ -52,6 +53,9 @@ if typing.TYPE_CHECKING:
 
         is_verified: bool
         proxy_is_verified: bool | None
+
+        http1: bool
+        http2: bool
 
         def __init__(
             self,
@@ -90,9 +94,15 @@ if typing.TYPE_CHECKING:
             preload_content: bool = True,
             decode_content: bool = True,
             enforce_content_length: bool = True,
-        ) -> None: ...
+        ) -> Stream: ...
 
-        def getresponse(self) -> BaseHTTPResponse: ...
+        def getresponse(self, stream: Stream | None = None) -> BaseHTTPResponse: ...
+
+        def num_streams(self) -> int: ...
+
+        def is_stream_closed(self, stream: Stream | None = None) -> bool: ...
+
+        def close_stream(self, stream: Stream | None = None) -> None: ...
 
         def close(self) -> None: ...
 
@@ -106,6 +116,10 @@ if typing.TYPE_CHECKING:
         @property
         def is_connected(self) -> bool:
             """Whether the connection is actively connected to any origin (proxy or target)"""
+
+        @property
+        def proxy_is_forwarding(self) -> bool:
+            """Whether the connection sends requests to a proxy without a CONNECT tunnel."""
 
         @property
         def has_connected_to_proxy(self) -> bool:

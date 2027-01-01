@@ -33,6 +33,12 @@ We also welcome sponsorship in the form of time. We greatly appreciate companies
 who encourage employees to contribute on an ongoing basis during their work hours.
 Let us know and we'll be glad to add you to our sponsors list.
 
+* `Tidelift <https://tidelift.com/subscription/pkg/pypi-urllib3?utm_source=pypi-urllib3&utm_medium=referral&utm_campaign=docs>`_
+  (2018–2026), sponsored
+  `@sethmlarson <https://github.com/sethmlarson>`_,
+  `@pquentin <https://github.com/pquentin>`_, and `@illia-v <https://github.com/illia-v>`_
+  monthly through its lifter program
+
 * `Spotify <https://engineering.atspotify.com/opensource/>`_ (June 2nd, 2022)
 
 * `GitCoin Grants <https://gitcoin.co/grants>`_ (2019-2020), sponsored `@sethmlarson <https://github.com/sethmlarson>`_

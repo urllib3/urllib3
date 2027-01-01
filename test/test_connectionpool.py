@@ -396,9 +396,11 @@ class TestConnectionPool:
         with HTTPConnectionPool(host="localhost", maxsize=1, block=True) as pool:
             conn1 = pool._get_conn()
             with patch.object(conn1, "close") as conn1_close:
+                assert not pool.is_closed()
                 pool.close()
 
                 assert pool.pool is None
+                assert pool.is_closed()
 
                 # Accessing pool.pool will raise AttributeError, which will get
                 # caught and will close conn1
@@ -846,10 +848,62 @@ class TestConnectionPool:
             actual_url = mock_request.call_args[0][2]
             assert actual_url == expected_url
 
+    @pytest.mark.parametrize(
+        ("target_url", "expected_url"),
+        [
+            pytest.param(
+                "http://user:s3cr3t@localhost/path",
+                "http://localhost/path",
+                id="username-and-password",
+            ),
+            pytest.param(
+                "http://user@localhost/path?x=1",
+                "http://localhost/path?x=1",
+                id="username-only",
+            ),
+            pytest.param(
+                "http://user:s3cr3t@localhost/path?x=1#marker=value",
+                "http://localhost/path?x=1",
+                id="userinfo-and-fragment",
+            ),
+        ],
+    )
+    def test_absolute_url_request_target_strips_userinfo(
+        self, target_url: str, expected_url: str
+    ) -> None:
+        with HTTPConnectionPool(host="localhost", port=80) as pool:
+            with patch.object(
+                pool, "_make_request", return_value=HTTPResponse(status=200)
+            ) as mock_request:
+                pool.urlopen("GET", target_url)
+
+            actual_url = mock_request.call_args[0][2]
+            assert actual_url == expected_url
+
     def test_absolute_redirect_request_target_strips_fragment(self) -> None:
         redirect_response = HTTPResponse(
             status=302,
             headers={"location": "http://localhost/next?x=1#marker=value"},
+        )
+        final_response = HTTPResponse(status=200)
+
+        with HTTPConnectionPool(host="localhost", port=80) as pool:
+            with patch.object(
+                pool,
+                "_make_request",
+                side_effect=[redirect_response, final_response],
+            ) as mock_request:
+                response = pool.urlopen("GET", "/", retries=1)
+
+            requested_urls = [call.args[2] for call in mock_request.call_args_list]
+
+        assert response.status == 200
+        assert requested_urls == ["/", "http://localhost/next?x=1"]
+
+    def test_absolute_redirect_request_target_strips_userinfo(self) -> None:
+        redirect_response = HTTPResponse(
+            status=302,
+            headers={"location": "http://user:s3cr3t@localhost/next?x=1"},
         )
         final_response = HTTPResponse(status=200)
 

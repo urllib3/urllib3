@@ -12,8 +12,6 @@ from unittest.mock import patch
 import pytest
 import trustme
 
-import urllib3.http2
-import urllib3.http2.probe as http2_probe
 from dummyserver.app import hypercorn_app
 from dummyserver.asgi_proxy import ProxyApp
 from dummyserver.hypercornserver import run_hypercorn_in_thread
@@ -382,32 +380,5 @@ class ErroringHTTPConnection:
 
 
 @pytest.fixture(params=["h11", "h2"])
-def http_version(request: pytest.FixtureRequest) -> typing.Generator[str]:
-    orig_HTTPConnection: typing.Any = None
-
-    if request.param == "h2":
-        urllib3.http2.inject_into_urllib3()
-
-        from urllib3 import connection as urllib3_connection
-        from urllib3.connectionpool import HTTPConnectionPool
-
-        orig_HTTPConnection = urllib3_connection.HTTPConnection
-        urllib3_connection.HTTPConnection = ErroringHTTPConnection  # type: ignore[misc,assignment]
-        HTTPConnectionPool.ConnectionCls = ErroringHTTPConnection  # type: ignore[assignment]
-    try:
-        yield request.param
-    finally:
-        if request.param == "h2":
-            urllib3_connection.HTTPConnection = orig_HTTPConnection  # type: ignore[misc]
-            HTTPConnectionPool.ConnectionCls = orig_HTTPConnection
-
-            urllib3.http2.extract_from_urllib3()
-
-
-@pytest.fixture(autouse=True, scope="function")
-def reset_http2_probe_cache() -> typing.Generator[None]:
-    # Always reset the HTTP/2 probe cache per test case.
-    try:
-        yield
-    finally:
-        http2_probe._reset()
+def http_version(request: pytest.FixtureRequest) -> str:
+    return str(request.param)

@@ -1,0 +1,1 @@
+Removed an outdated note about the zstandard package version and fixed a typo in the user guide.
