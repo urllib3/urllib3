@@ -541,7 +541,10 @@ class BaseHTTPResponse(io.IOBase):
             location. ``False`` if not a redirect status code.
         """
         if self.status in self.REDIRECT_STATUSES:
-            return self.headers.get("location")
+            # Location holds a single URI, so repeated fields can't be joined
+            # into one value. Follow the first one, like urllib.request does.
+            locations = self.headers.getlist("location")
+            return locations[0] if locations else None
         return False
 
     @property

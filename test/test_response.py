@@ -16,6 +16,7 @@ from unittest import mock
 
 import pytest
 
+from urllib3._collections import HTTPHeaderDict
 from urllib3.exceptions import (
     BodyNotHttplibCompatible,
     DecodeError,
@@ -2212,6 +2213,11 @@ class TestResponse:
         r = HTTPResponse(headers=headers)
         assert r.headers.get("host") == r.getheader("host") == "example.com"
         assert r.headers.get("Host") == r.getheader("Host") == "example.com"
+
+    def test_get_redirect_location_with_duplicate_location_headers(self) -> None:
+        headers = HTTPHeaderDict([("Location", "/a"), ("Location", "/b")])
+        r = HTTPResponse(headers=headers, status=302)
+        assert r.get_redirect_location() == "/a"
 
     def test_retries(self) -> None:
         fp = BytesIO(b"")
