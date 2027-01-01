@@ -277,6 +277,9 @@ class HTTPHeaderDict(typing.MutableMapping[str, str]):
         return super().setdefault(key, default)
 
     def __eq__(self, other: object) -> bool:
+        if isinstance(other, (str, bytes)):
+            return False
+
         maybe_constructable = ensure_can_construct_http_header_dict(other)
         if maybe_constructable is None:
             return False
