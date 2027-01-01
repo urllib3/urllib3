@@ -1,0 +1,2 @@
+Warned that iterating over an ``HTTPResponse`` reads one byte at a time and
+pointed readers to ``stream()`` instead.
