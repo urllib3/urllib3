@@ -481,3 +481,18 @@ class TestHTTPHeaderDict:
     def test_inplace_union_with_unsupported_type(self, d: HTTPHeaderDict) -> None:
         with pytest.raises(TypeError, match="unsupported operand type.*'NoneType'"):
             d |= None
+
+
+def test_falsey_dispose_callback() -> None:
+    class Disposer(list[str]):
+        def __call__(self, value: str) -> None:
+            self.append(value)
+
+    disposed = Disposer()
+    cache: Container[int, str] = Container(1, dispose_func=disposed)
+    cache[1] = "first"
+    cache[2] = "second"
+    del cache[2]
+    cache[3] = "third"
+    cache.clear()
+    assert disposed == ["first", "second", "third"]

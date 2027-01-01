@@ -119,7 +119,7 @@ class RecentlyUsedContainer(typing.Generic[_KT, _VT], typing.MutableMapping[_KT,
                     evicted_item = self._container.popitem(last=False)
 
         # After releasing the lock on the pool, dispose of any evicted value.
-        if evicted_item is not None and self.dispose_func:
+        if evicted_item is not None and self.dispose_func is not None:
             _, evicted_value = evicted_item
             self.dispose_func(evicted_value)
 
@@ -127,7 +127,7 @@ class RecentlyUsedContainer(typing.Generic[_KT, _VT], typing.MutableMapping[_KT,
         with self.lock:
             value = self._container.pop(key)
 
-        if self.dispose_func:
+        if self.dispose_func is not None:
             self.dispose_func(value)
 
     def __len__(self) -> int:
@@ -145,7 +145,7 @@ class RecentlyUsedContainer(typing.Generic[_KT, _VT], typing.MutableMapping[_KT,
             values = list(self._container.values())
             self._container.clear()
 
-        if self.dispose_func:
+        if self.dispose_func is not None:
             for value in values:
                 self.dispose_func(value)
 
