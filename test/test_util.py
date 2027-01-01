@@ -508,6 +508,14 @@ class TestUtil:
             # RFC 3986 5.2.4
             ("/abc/../def", Url(path="/def")),
             ("/..", Url(path="/")),
+            ("/../", Url(path="/")),
+            ("/../../", Url(path="/")),
+            ("/abc/../../", Url(path="/")),
+            ("/abc/def/../../../", Url(path="/")),
+            (
+                "http://example.com/abc/../../?query",
+                Url("http", host="example.com", path="/", query="query"),
+            ),
             ("/./abc/./def/", Url(path="/abc/def/")),
             ("/.", Url(path="/")),
             ("/./", Url(path="/")),
