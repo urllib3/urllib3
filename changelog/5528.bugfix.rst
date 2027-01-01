@@ -1,0 +1,1 @@
+Fixed setting the ALPN protocols on a shared ``SSLContext`` again before every connection, which could crash Python when several threads opened connections at the same time.

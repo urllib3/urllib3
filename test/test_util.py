@@ -5,8 +5,10 @@ import logging
 import socket
 import ssl
 import sys
+import time
 import typing
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 from test import ImportBlocker, ModuleStash, notBrotli, notZstd, onlyBrotli, onlyZstd
 from unittest import mock
 from unittest.mock import MagicMock, Mock, patch
@@ -1340,6 +1342,27 @@ class TestUtilSSL:
         mock_context.load_verify_locations.assert_called_once_with(
             None, None, "TOTALLY PEM DATA"
         )
+
+    def test_ssl_wrap_socket_sets_alpn_once_on_shared_context(self) -> None:
+        mock_context = Mock()
+        mock_context.set_alpn_protocols.side_effect = lambda _: time.sleep(0.1)
+        with ThreadPoolExecutor(2) as executor:
+            for _ in range(2):
+                executor.submit(ssl_wrap_socket, Mock(), ssl_context=mock_context)
+
+        assert mock_context.wrap_socket.call_count == 2
+        mock_context.set_alpn_protocols.assert_called_once_with(["http/1.1"])
+
+    def test_ssl_wrap_socket_sets_alpn_again_when_protocols_change(self) -> None:
+        mock_context = Mock()
+        for protocols in (["http/1.1"], ["http/1.1"], ["h2"], ["h2"]):
+            with patch("urllib3.util.ssl_.ALPN_PROTOCOLS", protocols):
+                ssl_wrap_socket(Mock(), ssl_context=mock_context)
+
+        assert mock_context.set_alpn_protocols.call_args_list == [
+            mock.call(["http/1.1"]),
+            mock.call(["h2"]),
+        ]
 
     def _wrap_socket_and_mock_warn(
         self, sock: socket.socket, server_hostname: str | None
