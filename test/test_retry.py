@@ -220,6 +220,28 @@ class TestRetry:
         assert retry.parse_retry_after(str(1)) == 1
         assert retry.parse_retry_after(str(2)) == 1
 
+    def test_negative_retry_after_max_rejected(self) -> None:
+        with pytest.raises(ValueError, match="retry_after_max"):
+            Retry(retry_after_max=-1)
+
+    def test_parse_retry_after_rejects_mutated_negative_max(self) -> None:
+        # The guard is the rule: if the attribute is mutated after
+        # construction, parsing fails like the constructor does instead of
+        # returning a delay that time.sleep() would reject.
+        retry = Retry()
+        retry.retry_after_max = -1
+        with pytest.raises(ValueError, match="retry_after_max"):
+            retry.parse_retry_after("120")
+
+    def test_increment_rejects_mutated_negative_max(self) -> None:
+        # increment() copies every field into a new Retry, so it hits the
+        # constructor guard. Parsing must agree with it, otherwise the same
+        # instance parses fine but dies on the first redirect.
+        retry = Retry()
+        retry.retry_after_max = -1
+        with pytest.raises(ValueError, match="retry_after_max"):
+            retry.increment()
+
     def test_backoff_jitter(self) -> None:
         """Backoff with jitter is computed correctly"""
         max_backoff = 1

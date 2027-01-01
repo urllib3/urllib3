@@ -1,0 +1,3 @@
+Rejected negative ``retry_after_max`` values in ``Retry``, including when the
+attribute is mutated after construction, preventing a ``time.sleep`` crash
+mid-retry.
