@@ -79,7 +79,11 @@ class ConnectionPool:
     scheme: str | None = None
     QueueCls = _DEFAULT_QUEUE_CLASS
 
-    def __init__(self, host: str, port: int | None = None) -> None:
+    def __init__(
+        self,
+        host: str,
+        port: int | None = None,
+    ) -> None:
         if not host:
             raise LocationValueError("No host specified.")
 
@@ -561,6 +565,12 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
 
         return response
 
+    def is_closed(self) -> bool:
+        """
+        Check if this pool is closed.
+        """
+        return self.pool is None
+
     def close(self) -> None:
         """
         Close all pooled connections and disable the pool.
@@ -705,7 +715,11 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
         else:
             parsed_url = parse_url(url)
             destination_scheme = parsed_url.scheme
-            url = to_str(parsed_url._replace(fragment=None).url)
+            # RFC 9110 section 4.2.4 forbids generating the userinfo
+            # subcomponent in a request target. urllib3 never authenticates
+            # with it, so drop it instead of handing it to the origin or the
+            # forwarding proxy in the absolute-form request line.
+            url = to_str(parsed_url._replace(auth=None, fragment=None).url)
 
         if headers is None:
             headers = self.headers
@@ -914,7 +928,10 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
             ):
                 new_headers = headers.copy()  # type: ignore[attr-defined]
                 for header in headers:
-                    if header.lower() in retries.remove_headers_on_redirect:
+                    if (
+                        to_str(header, "latin-1").lower()
+                        in retries.remove_headers_on_redirect
+                    ):
                         new_headers.pop(header, None)
                 headers = new_headers
 

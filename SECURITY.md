@@ -17,6 +17,9 @@ When reporting, if possible, include:
 
 We typically acknowledge reports within a few business days.
 
+We do not have a bug bounty program or pay for reports of bugs or security
+vulnerabilities.
+
 
 ## Supported Versions
 
@@ -33,10 +36,16 @@ the latest 2.x version.
 
 urllib3 contains two experimental modules: `emscripten` and `http2`.
 
-- **http2**: Issues in the HTTP/2 module are not considered security
-  vulnerabilities and should be opened as public GitHub issues after
-  checking missing features tracked in issue
-  <https://github.com/urllib3/urllib3/issues/3000>.
+- **http2**: We are actively working to bring experimental HTTP/2 support
+  closer to stability. We know it still has issues, so please hold off on
+  submitting bug reports, pull requests, or security reports about HTTP/2
+  until we lift this pause.
+
+  We expect many submissions to overlap with work already underway.
+  Reviewing an influx of unsolicited AI-generated submissions would be
+  especially disruptive and slow us down.
+  We will lift the pause well before HTTP/2 support is stable to give people
+  time to report issues and contribute.
 - **emscripten**: Potential security issues in the `emscripten` module should
   be reported privately. Project maintainers will decide if they qualify as
   security issues to be handled through the standard flow or if they should be

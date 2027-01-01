@@ -11,7 +11,7 @@
   <a href="https://github.com/urllib3/urllib3/actions?query=workflow%3ACI"><img alt="Coverage Status" src="https://img.shields.io/badge/coverage-100%25-success" /></a>
   <a href="https://github.com/urllib3/urllib3/actions/workflows/ci.yml?query=branch%3Amain"><img alt="Build Status on GitHub" src="https://github.com/urllib3/urllib3/actions/workflows/ci.yml/badge.svg?branch:main&workflow:CI" /></a>
   <a href="https://urllib3.readthedocs.io"><img alt="Documentation Status" src="https://readthedocs.org/projects/urllib3/badge/?version=latest" /></a><br>
-  <a href="https://deps.dev/pypi/urllib3"><img alt="OpenSSF Scorecard" src="https://api.securityscorecards.dev/projects/github.com/urllib3/urllib3/badge" /></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/urllib3/urllib3"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/urllib3/urllib3/badge" /></a>
   <a href="https://slsa.dev"><img alt="SLSA 3" src="https://slsa.dev/images/gh-badge-level3.svg" /></a>
   <a href="https://bestpractices.coreinfrastructure.org/projects/6227"><img alt="CII Best Practices" src="https://bestpractices.coreinfrastructure.org/projects/6227/badge" /></a>
 </p>
@@ -80,6 +80,12 @@ collaborating with other contributors. Drop by and say hello 👋
 urllib3 welcomes contributions. Please read our
 [contributing documentation](https://urllib3.readthedocs.io/en/latest/contributing.html)
 before starting work.
+
+> [!IMPORTANT]
+> We are actively working to bring experimental HTTP/2 support closer to
+> stability. Please hold off on submitting HTTP/2 bug reports, pull requests,
+> and security reports for now.
+> See the contributing documentation above for details.
 
 Check for existing pull requests addressing the same issue, and share feedback
 and suggestions in the existing pull request and issue. Duplicate pull

@@ -826,7 +826,6 @@ class HTTPResponse(BaseHTTPResponse):
     def release_conn(self) -> None:
         if not self._pool or not self._connection:
             return None
-
         self._pool._put_conn(self._connection)
         self._connection = None
 
@@ -934,7 +933,9 @@ class HTTPResponse(BaseHTTPResponse):
         return length
 
     @contextmanager
-    def _error_catcher(self) -> typing.Generator[None]:
+    def _error_catcher(
+        self, close_connection_on_error: bool = True
+    ) -> typing.Generator[None]:
         """
         Catch low-level python exceptions, instead re-raising urllib3
         variants, so that low-level exceptions are not leaked in the
@@ -987,7 +988,7 @@ class HTTPResponse(BaseHTTPResponse):
                 # Closing the response may not actually be sufficient to close
                 # everything, so if we have a hold of the connection close that
                 # too.
-                if self._connection:
+                if close_connection_on_error and self._connection:
                     self._connection.close()
 
             # If we hold the original response but it's closed now, we should

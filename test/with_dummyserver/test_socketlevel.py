@@ -40,7 +40,6 @@ from urllib3 import (
     HTTPResponse,
     HTTPSConnectionPool,
     ProxyManager,
-    util,
 )
 from urllib3._collections import HTTPHeaderDict
 from urllib3.connection import HTTPConnection, _get_default_user_agent
@@ -209,14 +208,14 @@ class TestALPN(SocketDummyServerTestCase):
             sock.close()
 
         self._start_server(socket_handler)
-        with HTTPSConnectionPool(self.host, self.port) as pool:
+        with HTTPSConnectionPool(self.host, self.port, http2=True) as pool:
             try:
                 pool.request("GET", "/", retries=0)
             except MaxRetryError:  # We are violating the protocol
                 pass
             successful = done_receiving.wait(LONG_TIMEOUT)
             assert successful, "Timed out waiting for connection accept"
-            for protocol in util.ALPN_PROTOCOLS:
+            for protocol in ["http/1.1", "h2"]:
                 assert (
                     protocol.encode("ascii") in self.buf
                 ), "missing ALPN protocol in SSL handshake"
@@ -1226,6 +1225,18 @@ class TestProxyManager(SocketDummyServerTestCase):
                 b"GET http://example.com/path?x=1 HTTP/1.1",
                 b"Host: example.com",
                 id="empty-fragment",
+            ),
+            pytest.param(
+                "http://user:s3cr3t@example.com/path",
+                b"GET http://example.com/path HTTP/1.1",
+                b"Host: example.com",
+                id="userinfo",
+            ),
+            pytest.param(
+                "http://user:s3cr3t@example.com/path?x=1#marker=value",
+                b"GET http://example.com/path?x=1 HTTP/1.1",
+                b"Host: example.com",
+                id="userinfo-and-fragment",
             ),
         ],
     )
