@@ -904,6 +904,10 @@ class TestUtil:
             rewind_body(body, body_pos=None)  # type: ignore[arg-type]
         with pytest.raises(ValueError):
             rewind_body(body, body_pos=object())  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            rewind_body(body, body_pos=True)
+        with pytest.raises(ValueError):
+            rewind_body(body, body_pos=False)
 
     def test_rewind_body_failed_seek(self) -> None:
         class BadSeek(io.StringIO):
