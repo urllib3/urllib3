@@ -103,6 +103,25 @@ class PoolKey(typing.NamedTuple):
     key_http2: bool | None
 
 
+_POOL_KEY_FIELDS = PoolKey._fields
+_POOL_KEY_INDEX: dict[str, int] = {
+    field.removeprefix("key_"): idx for idx, field in enumerate(_POOL_KEY_FIELDS)
+}
+_POOL_KEY_SCHEME_INDEX = _POOL_KEY_INDEX["scheme"]
+_POOL_KEY_HOST_INDEX = _POOL_KEY_INDEX["host"]
+_POOL_KEY_HEADERS_INDEX = _POOL_KEY_INDEX["headers"]
+_POOL_KEY_PROXY_HEADERS_INDEX = _POOL_KEY_INDEX["_proxy_headers"]
+_POOL_KEY_SOCKS_OPTIONS_INDEX = _POOL_KEY_INDEX["_socks_options"]
+_POOL_KEY_SOCKET_OPTIONS_INDEX = _POOL_KEY_INDEX["socket_options"]
+_POOL_KEY_BLOCKSIZE_INDEX = _POOL_KEY_INDEX["blocksize"]
+_POOL_KEY_DEFAULTS: tuple[typing.Any, ...] = tuple(
+    _DEFAULT_BLOCKSIZE if idx == _POOL_KEY_BLOCKSIZE_INDEX else None
+    for idx in range(len(_POOL_KEY_FIELDS))
+)
+_POOL_KEY_TAIL_AFTER_PORT = _POOL_KEY_DEFAULTS[3:]
+_TUPLE_NEW = tuple.__new__
+
+
 def _default_key_normalizer(
     key_class: type[PoolKey], request_context: dict[str, typing.Any]
 ) -> PoolKey:
@@ -125,15 +144,51 @@ def _default_key_normalizer(
     :return: A namedtuple that can be used as a connection pool key.
     :rtype:  PoolKey
     """
+    scheme = request_context["scheme"].lower()
+    host = request_context["host"]
+    # Only the address portion of a scoped IPv6 host is case-insensitive.
+    address, separator, zone = host.partition("%")
+    if separator and ":" in address:
+        host = f"{address.lower()}{separator}{zone}"
+    else:
+        host = host.lower()
+
+    if key_class is PoolKey:
+        if len(request_context) == 3 and "port" in request_context:
+            return _TUPLE_NEW(
+                PoolKey,
+                (scheme, host, request_context["port"], *_POOL_KEY_TAIL_AFTER_PORT),
+            )
+
+        values = list(_POOL_KEY_DEFAULTS)
+        idx_map = _POOL_KEY_INDEX
+        for key, value in request_context.items():
+            idx = idx_map.get(key)
+            if idx is None:
+                break
+            if value is not None:
+                values[idx] = value
+        else:
+            values[_POOL_KEY_SCHEME_INDEX] = scheme
+            values[_POOL_KEY_HOST_INDEX] = host
+            headers = values[_POOL_KEY_HEADERS_INDEX]
+            if headers is not None:
+                values[_POOL_KEY_HEADERS_INDEX] = frozenset(headers.items())
+            proxy_headers = values[_POOL_KEY_PROXY_HEADERS_INDEX]
+            if proxy_headers is not None:
+                values[_POOL_KEY_PROXY_HEADERS_INDEX] = frozenset(proxy_headers.items())
+            socks_options = values[_POOL_KEY_SOCKS_OPTIONS_INDEX]
+            if socks_options is not None:
+                values[_POOL_KEY_SOCKS_OPTIONS_INDEX] = frozenset(socks_options.items())
+            socket_options = values[_POOL_KEY_SOCKET_OPTIONS_INDEX]
+            if socket_options is not None:
+                values[_POOL_KEY_SOCKET_OPTIONS_INDEX] = tuple(socket_options)
+            return _TUPLE_NEW(PoolKey, values)
+
     # Since we mutate the dictionary, make a copy first
     context = request_context.copy()
-    context["scheme"] = context["scheme"].lower()
-    # Only the address portion of a scoped IPv6 host is case-insensitive.
-    address, separator, zone = context["host"].partition("%")
-    if separator and ":" in address:
-        context["host"] = f"{address.lower()}{separator}{zone}"
-    else:
-        context["host"] = context["host"].lower()
+    context["scheme"] = scheme
+    context["host"] = host
 
     # These are both dictionaries and need to be transformed into frozensets
     for key in ("headers", "_proxy_headers", "_socks_options"):
@@ -370,7 +425,10 @@ class PoolManager(RequestMethods):
         with self.pools.lock:
             # If the scheme, host, or port doesn't match existing open
             # connections, open a new ConnectionPool.
-            pool = self.pools.get(pool_key)
+            try:
+                pool: HTTPConnectionPool | None = self.pools[pool_key]
+            except KeyError:
+                pool = None
             if pool:
                 return pool
 

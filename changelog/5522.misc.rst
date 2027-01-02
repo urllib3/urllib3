@@ -1,0 +1,1 @@
+Optimized ``PoolKey`` construction in ``_default_key_normalizer()`` and direct pool lookup in ``PoolManager.connection_from_pool_key()``.
