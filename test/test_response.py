@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import csv
 import gzip
 import http.client as httplib
 import socket
@@ -1416,6 +1417,23 @@ class TestResponse:
         assert resp.closed
         with pytest.raises(ValueError, match="I/O operation on closed file.?"):
             next(reader)
+
+    def test_csv_reader_with_multiline_fields(self) -> None:
+        fp = BytesIO(
+            b"order_id,note\r\n"
+            b'1001,"Leave at the side door,\r\nnot on the porch."\r\n'
+            b'1002,"Handle with care."\r\n'
+        )
+        resp = HTTPResponse(fp, preload_content=False, auto_close=False)
+        text = TextIOWrapper(
+            resp, encoding="utf8", newline=""
+        )  # type: ignore[type-var]
+
+        with text:
+            rows = list(csv.DictReader(text))
+
+        assert len(rows) == 2
+        assert rows[0]["note"] == "Leave at the side door,\r\nnot on the porch."
 
     @pytest.mark.parametrize("amt", [None, 1, -1])
     @pytest.mark.parametrize(
