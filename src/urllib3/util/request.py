@@ -205,7 +205,11 @@ def rewind_body(body: typing.IO[typing.AnyStr], body_pos: _TYPE_BODY_POSITION) -
         Position to seek to in file.
     """
     body_seek = getattr(body, "seek", None)
-    if body_seek is not None and isinstance(body_pos, int):
+    if (
+        body_seek is not None
+        and isinstance(body_pos, int)
+        and not isinstance(body_pos, bool)
+    ):
         try:
             body_seek(body_pos)
         except OSError as e:
